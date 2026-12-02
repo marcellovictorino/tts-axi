@@ -283,21 +283,34 @@ func TestHostedRefusesAnUnusablePrice(t *testing.T) {
 	}
 }
 
-// Intent (the cap holds when saved clips have gone since the estimate): the
-// render prices the whole deck again under its lock, so two clips that
-// together cost $0.0012 against a $0.001 cap are refused before the first is
-// paid for, not after it. The per-request check is the second guard, for a
-// clip that goes after this pricing.
-func TestHostedCapHoldsForClipsTheEstimateCountedAsSaved(t *testing.T) {
+// Intent (the cap holds when a saved clip goes between the estimate and the
+// render): clip B is saved when the command estimates, so the estimate is
+// $0.0006 for clip A against a $0.001 cap. B is deleted while the render
+// waits for its lock. The render recounts under the lock, finds the deck is
+// now $0.0012, and refuses before paying for A. Reusing the first estimate
+// would pay for A and refuse only at B.
+func TestHostedRenderRecountsMissingClipsUnderItsLock(t *testing.T) {
 	e, srv, _ := hostedEnv(t)
 	a := &App{deps: Deps{}}
 	var out, errOut strings.Builder
 	a.printer, _ = output.NewPrinter(&out, &errOut, "toon", false)
+	cache := hosted.Cache{Dir: filepath.Join(e.dir, "cache")}
 	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.001,
-		client: hosted.Client{Base: srv.URL}, cache: hosted.Cache{Dir: filepath.Join(e.dir, "cache")}}
+		client: hosted.Client{Base: srv.URL}, cache: cache}
 	lines := []line{
 		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
 		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
+	}
+	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent)
+	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
+		t.Fatal(err)
+	}
+	est, err := h.estimate(context.Background(), lines)
+	if err != nil || est.Cached != 1 || est.Cost > h.MaxCost {
+		t.Fatalf("the first estimate should fit the cap with one clip saved: %+v, %v", est, err)
+	}
+	if err := os.Remove(filepath.Join(cache.Dir, keyB+".mp3")); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
 		t.Errorf("speakHosted: %v", err)
