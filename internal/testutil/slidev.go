@@ -75,6 +75,12 @@ func fakeRecord() int {
 		fmt.Println(`{"error":"fake recorder: wrong arguments"}`)
 		return 1
 	}
+	// The real recorder runs the deck's own code, which must not see the
+	// hosted voice's key.
+	if os.Getenv("OPENROUTER_API_KEY") != "" {
+		fmt.Println(`{"error":"fake recorder: the hosted voice's key reached the recorder"}`)
+		return 1
+	}
 	deck, frames, seconds := os.Args[2], os.Args[3], os.Args[7]
 	if _, err := os.Stat(filepath.Join(deck, "slides.md")); err != nil {
 		fmt.Println(`{"error":"fake recorder: no slides.md in the deck folder"}`)
