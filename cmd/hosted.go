@@ -140,6 +140,17 @@ func speakHosted(ctx context.Context, a *App, stage string, lines []line, h *hos
 			todo++
 		}
 	}
+	// The estimate in deck.go ran before this render took its lock, and the
+	// cache can change while it waited. Price the whole render again now, so
+	// an over-cap deck is refused before its first payment.
+	est, err := h.estimate(ctx, lines)
+	if err != nil {
+		return res, err
+	}
+	if est.Cost > h.MaxCost {
+		return res, output.Fail([]string{fmt.Sprintf("raise the cap: --max-cost %.2f", est.Cost+0.005), "nothing was spoken or paid for"},
+			"this render would now cost about $%s, over the --max-cost of $%s: saved clips went missing while it waited", usd(est.Cost), usd(h.MaxCost))
+	}
 	h.client.Key = os.Getenv(hosted.KeyEnv)
 	done, chars := 0, 0
 	for i, l := range lines {

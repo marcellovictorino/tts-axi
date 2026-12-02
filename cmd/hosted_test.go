@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -258,6 +260,13 @@ func TestHostedDoesNotFollowRedirects(t *testing.T) {
 	if n := len(elsewhere.Requests()); n != 0 {
 		t.Errorf("%d requests followed a redirect, carrying the key and the notes", n)
 	}
+	// A malformed Location makes Go's client fail with the header's text in
+	// its error; provider text must not reach the output.
+	srv.RedirectTo = "http://sk-or-leaky-host:bad port/x"
+	r := e.hostedRun(deck).fails(t, 1, "could not reach OpenRouter")
+	if strings.Contains(r.out+r.err, "leaky-host") {
+		t.Errorf("a redirect's text reached the output:\n%s%s", r.out, r.err)
+	}
 }
 
 // Intent (valid spending limits, the approved cap): a price that is not a
@@ -274,23 +283,27 @@ func TestHostedRefusesAnUnusablePrice(t *testing.T) {
 	}
 }
 
-// Intent (the cap holds when a saved clip has gone since the estimate): the
-// render prices every request itself, so a clip that is no longer saved
-// cannot take it over the cap. The 40-character step costs $0.0016 at
-// $40 per million characters; the cap is $0.001.
-func TestHostedCapHoldsForAClipTheEstimateCountedAsSaved(t *testing.T) {
+// Intent (the cap holds when saved clips have gone since the estimate): the
+// render prices the whole deck again under its lock, so two clips that
+// together cost $0.0012 against a $0.001 cap are refused before the first is
+// paid for, not after it. The per-request check is the second guard, for a
+// clip that goes after this pricing.
+func TestHostedCapHoldsForClipsTheEstimateCountedAsSaved(t *testing.T) {
 	e, srv, _ := hostedEnv(t)
 	a := &App{deps: Deps{}}
 	var out, errOut strings.Builder
 	a.printer, _ = output.NewPrinter(&out, &errOut, "toon", false)
-	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.001, price: 0.00004,
+	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.001,
 		client: hosted.Client{Base: srv.URL}, cache: hosted.Cache{Dir: filepath.Join(e.dir, "cache")}}
-	lines := []line{{Segment: script.Segment{Text: "x", Chapter: 0}, Sent: strings.Repeat("a", 40)}}
+	lines := []line{
+		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
+		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
+	}
 	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
 		t.Errorf("speakHosted: %v", err)
 	}
 	if n := len(srv.Requests()); n != 0 {
-		t.Errorf("%d requests over the cap", n)
+		t.Errorf("%d requests were paid for before the deck was found over the cap", n)
 	}
 }
 
@@ -298,8 +311,10 @@ func TestHostedCapHoldsForAClipTheEstimateCountedAsSaved(t *testing.T) {
 // is not an mp3 is refused and never saved as a clip.
 func TestHostedRefusesAReplyThatIsNotAnMP3(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
-	srv.Reply = []byte("<html>not audio</html>")
-	e.hostedRun(deck).fails(t, 1, "not a usable mp3")
+	for _, reply := range [][]byte{testutil.SpeechWAV("Welcome to the talk."), []byte("<html>not audio</html>")} {
+		srv.Reply = reply
+		e.hostedRun(deck).fails(t, 1, "not a usable mp3")
+	}
 	if saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*")); len(saved) != 0 {
 		t.Errorf("a bad reply was saved: %v", saved)
 	}
@@ -347,4 +362,45 @@ func TestHostedVideoCaptionsHaveNoDirections(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Intent (the cap holds when a saved clip goes during the render): clip B is
+// saved when the render prices the deck, so $0.0006 for clip A fits a $0.0007
+// cap. B is deleted while A is being paid for; B would now cost $0.0006 more,
+// so the per-request check stops it after the one request.
+func TestHostedCapHoldsForAClipLostMidRender(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	a := &App{deps: Deps{}}
+	var out, errOut strings.Builder
+	a.printer, _ = output.NewPrinter(&out, &errOut, "toon", false)
+	cache := hosted.Cache{Dir: filepath.Join(e.dir, "cache")}
+	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.0007,
+		client: hosted.Client{Base: srv.URL}, cache: cache}
+	lines := []line{
+		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
+		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
+	}
+	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent)
+	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
+		t.Fatal(err)
+	}
+	srv.OnSpeech = func() { _ = os.Remove(filepath.Join(cache.Dir, keyB+".mp3")) }
+	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
+		t.Errorf("speakHosted: %v", err)
+	}
+	if n := len(srv.Requests()); n != 1 {
+		t.Errorf("%d requests, want only clip A", n)
+	}
+}
+
+// mustMP3 makes an mp3 of a text the way the stand-in does.
+func mustMP3(t *testing.T, text string) []byte {
+	t.Helper()
+	cmd := exec.Command("ffmpeg", "-v", "error", "-f", "wav", "-i", "-", "-f", "mp3", "-")
+	cmd.Stdin = bytes.NewReader(testutil.SpeechWAV(text))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

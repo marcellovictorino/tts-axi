@@ -36,6 +36,9 @@ type OpenRouter struct {
 	FailAt int
 	// RedirectTo, when set, answers every speech request with a redirect.
 	RedirectTo string
+	// OnSpeech, when set, runs as each speech request arrives, to change the
+	// world mid-render.
+	OnSpeech func()
 	// Reply, when set, replaces the mp3 the stand-in answers with.
 	Reply []byte
 }
@@ -70,6 +73,9 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, "bad body", http.StatusBadRequest)
 			return
+		}
+		if o.OnSpeech != nil {
+			o.OnSpeech()
 		}
 		o.mu.Lock()
 		o.requests = append(o.requests, SpeechRequest{Auth: r.Header.Get("Authorization"), Body: body})

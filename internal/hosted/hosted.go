@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -95,8 +96,12 @@ func (c Client) Speak(ctx context.Context, r Request) ([]byte, error) {
 func (c Client) do(req *http.Request) ([]byte, error) {
 	resp, err := c.client().Do(req)
 	if err != nil {
-		// A transport error can quote the URL but never the headers.
-		return nil, fmt.Errorf("reaching OpenRouter: %w", err)
+		// The error is not wrapped: for a malformed redirect it quotes the
+		// reply's own Location header, which is provider text.
+		if cerr := req.Context().Err(); cerr != nil {
+			return nil, cerr
+		}
+		return nil, errors.New("could not reach OpenRouter")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
