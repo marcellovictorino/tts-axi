@@ -30,18 +30,36 @@ type OpenRouter struct {
 
 	mu       sync.Mutex
 	requests []SpeechRequest
-	// FailAt, when above zero, answers the FailAt-th speech request with 429
-	// and a body that echoes the request's credentials, as a careless
-	// provider might.
-	FailAt int
-	// RedirectTo, when set, answers every speech request with a redirect.
-	RedirectTo string
-	// OnSpeech, when set, runs as each speech request arrives, to change the
-	// world mid-render.
-	OnSpeech func()
-	// Reply, when set, replaces the mp3 the stand-in answers with.
-	Reply []byte
+	// The fields below are set with the Set methods, which share the lock
+	// the handler reads them under.
+	failAt     int
+	redirectTo string
+	onSpeech   func()
+	reply      []byte
+	rawReply   string
+	models     int
 }
+
+// SetFailAt answers the n-th speech request with 429 and a body that echoes
+// the request's credentials, as a careless provider might.
+func (o *OpenRouter) SetFailAt(n int) { o.mu.Lock(); o.failAt = n; o.mu.Unlock() }
+
+// SetRedirect answers every speech request with a redirect to url.
+func (o *OpenRouter) SetRedirect(url string) { o.mu.Lock(); o.redirectTo = url; o.mu.Unlock() }
+
+// SetOnSpeech runs f as each speech request arrives, to change the world
+// mid-render.
+func (o *OpenRouter) SetOnSpeech(f func()) { o.mu.Lock(); o.onSpeech = f; o.mu.Unlock() }
+
+// SetReply replaces the mp3 the stand-in answers with.
+func (o *OpenRouter) SetReply(b []byte) { o.mu.Lock(); o.reply = b; o.mu.Unlock() }
+
+// SetRawReply answers every speech request with these bytes written straight
+// to the connection, to serve a response Go's HTTP client cannot parse.
+func (o *OpenRouter) SetRawReply(s string) { o.mu.Lock(); o.rawReply = s; o.mu.Unlock() }
+
+// ModelRequests counts the requests for the model list.
+func (o *OpenRouter) ModelRequests() int { o.mu.Lock(); defer o.mu.Unlock(); return o.models }
 
 // Prices are dollars per character, as OpenRouter lists them: $40 per million
 // characters for the Turbo and Flash models, $80 for v4.
@@ -62,6 +80,9 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 	o := &OpenRouter{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/models", func(w http.ResponseWriter, r *http.Request) {
+		o.mu.Lock()
+		o.models++
+		o.mu.Unlock()
 		var list []map[string]any
 		for id, p := range openRouterPrices {
 			list = append(list, map[string]any{"id": id, "pricing": map[string]string{"prompt": p, "completion": "0"}})
@@ -74,15 +95,28 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
-		if o.OnSpeech != nil {
-			o.OnSpeech()
+		o.mu.Lock()
+		onSpeech := o.onSpeech
+		o.mu.Unlock()
+		if onSpeech != nil {
+			onSpeech()
 		}
 		o.mu.Lock()
 		o.requests = append(o.requests, SpeechRequest{Auth: r.Header.Get("Authorization"), Body: body})
 		n := len(o.requests)
-		fail := o.FailAt > 0 && n == o.FailAt
-		redirect := o.RedirectTo
+		fail := o.failAt > 0 && n == o.failAt
+		redirect, raw, reply := o.redirectTo, o.rawReply, o.reply
 		o.mu.Unlock()
+		if raw != "" {
+			conn, buf, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			_, _ = buf.WriteString(raw)
+			_ = buf.Flush()
+			_ = conn.Close()
+			return
+		}
 		if redirect != "" {
 			http.Redirect(w, r, redirect, http.StatusTemporaryRedirect)
 			return
@@ -91,9 +125,6 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 			http.Error(w, `{"error":"rate limited","echo":"`+r.Header.Get("Authorization")+`"}`, http.StatusTooManyRequests)
 			return
 		}
-		o.mu.Lock()
-		reply := o.Reply
-		o.mu.Unlock()
 		if reply != nil {
 			_, _ = w.Write(reply)
 			return

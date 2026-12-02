@@ -165,7 +165,7 @@ func TestHostedClipsAreSavedByWhatMadeThem(t *testing.T) {
 // retry pays only for the other two. The failure output holds no key.
 func TestHostedFailureMidDeckKeepsPaidClips(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
-	srv.FailAt = 3
+	srv.SetFailAt(3)
 	r := e.hostedRun(deck).fails(t, 1, "answered 429")
 	// The stand-in's 429 body echoes the key; no provider text may be printed.
 	if strings.Contains(r.out+r.err, "sk-or-test-key-123") || strings.Contains(r.out+r.err, "rate limited") {
@@ -255,14 +255,14 @@ func TestHostedFlagMistakes(t *testing.T) {
 func TestHostedDoesNotFollowRedirects(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	elsewhere := testutil.StartOpenRouter(t)
-	srv.RedirectTo = elsewhere.URL + "/audio/speech"
+	srv.SetRedirect(elsewhere.URL + "/audio/speech")
 	e.hostedRun(deck).fails(t, 1, "answered 307")
 	if n := len(elsewhere.Requests()); n != 0 {
 		t.Errorf("%d requests followed a redirect, carrying the key and the notes", n)
 	}
 	// A malformed Location makes Go's client fail with the header's text in
 	// its error; provider text must not reach the output.
-	srv.RedirectTo = "http://sk-or-leaky-host:bad port/x"
+	srv.SetRedirect("http://sk-or-leaky-host:bad port/x")
 	r := e.hostedRun(deck).fails(t, 1, "could not reach OpenRouter")
 	if strings.Contains(r.out+r.err, "leaky-host") {
 		t.Errorf("a redirect's text reached the output:\n%s%s", r.out, r.err)
@@ -312,7 +312,7 @@ func TestHostedCapHoldsForClipsTheEstimateCountedAsSaved(t *testing.T) {
 func TestHostedRefusesAReplyThatIsNotAnMP3(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	for _, reply := range [][]byte{testutil.SpeechWAV("Welcome to the talk."), []byte("<html>not audio</html>")} {
-		srv.Reply = reply
+		srv.SetReply(reply)
 		e.hostedRun(deck).fails(t, 1, "not a usable mp3")
 	}
 	if saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*")); len(saved) != 0 {
@@ -384,7 +384,7 @@ func TestHostedCapHoldsForAClipLostMidRender(t *testing.T) {
 	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
 		t.Fatal(err)
 	}
-	srv.OnSpeech = func() { _ = os.Remove(filepath.Join(cache.Dir, keyB+".mp3")) }
+	srv.SetOnSpeech(func() { _ = os.Remove(filepath.Join(cache.Dir, keyB+".mp3")) })
 	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
 		t.Errorf("speakHosted: %v", err)
 	}
@@ -403,4 +403,27 @@ func mustMP3(t *testing.T, text string) []byte {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// Intent (review: provider text never reaches the output): a reply whose body
+// cannot be read, here a chunked body with a malformed trailer that carries a
+// marker, is reported with a local message only.
+func TestHostedUnreadableReplyShowsNoProviderText(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	srv.SetRawReply("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nsk-or-leaky-trailer\r\n\r\n")
+	r := e.hostedRun(deck).fails(t, 1, "could not read OpenRouter's answer")
+	if strings.Contains(r.out+r.err, "leaky-trailer") {
+		t.Errorf("provider text reached the output:\n%s%s", r.out, r.err)
+	}
+}
+
+// Intent (review: one price lookup per render): a render reads the model list
+// once, so a second fetch cannot add a failure point or mistake a changed
+// quote for a lost clip.
+func TestHostedRenderReadsThePriceOnce(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	e.hostedRun(deck).ok(t)
+	if n := srv.ModelRequests(); n != 1 {
+		t.Errorf("%d model-list requests for one render, want 1", n)
+	}
 }

@@ -25,7 +25,8 @@ const maxStep = 10 * time.Minute
 type hostedRun struct {
 	Model, Voice, Lang string
 	MaxCost            float64
-	price              float64 // dollars per character, set by estimate
+	price              float64 // dollars per character, read once by estimate
+	priced             bool
 	client             hosted.Client
 	cache              hosted.Cache
 }
@@ -97,10 +98,16 @@ type estimate struct {
 
 func (h *hostedRun) estimate(ctx context.Context, lines []line) (estimate, error) {
 	var e estimate
-	price, err := h.client.PricePerChar(ctx, h.Model)
-	if err != nil {
-		return e, output.Fail([]string{"check the model name against https://openrouter.ai/models?output_modalities=speech", "nothing was spoken or paid for"}, "%v", err)
+	// One lookup per command: the render's re-estimate under its lock reuses
+	// the price, so it cannot fail on the network or see a different quote.
+	if !h.priced {
+		price, err := h.client.PricePerChar(ctx, h.Model)
+		if err != nil {
+			return e, output.Fail([]string{"check the model name against https://openrouter.ai/models?output_modalities=speech", "nothing was spoken or paid for"}, "%v", err)
+		}
+		h.price, h.priced = price, true
 	}
+	price := h.price
 	seen := map[string]bool{}
 	for _, l := range lines {
 		if l.IsPause() {
@@ -123,7 +130,6 @@ func (h *hostedRun) estimate(ctx context.Context, lines []line) (estimate, error
 	if math.IsNaN(e.Cost) || math.IsInf(e.Cost, 0) {
 		return e, output.Fail([]string{"nothing was spoken or paid for"}, "the cost of this render cannot be worked out")
 	}
-	h.price = price
 	return e, nil
 }
 

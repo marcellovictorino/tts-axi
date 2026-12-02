@@ -109,7 +109,11 @@ func (c Client) do(req *http.Request) ([]byte, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
 	if err != nil {
-		return nil, fmt.Errorf("reading OpenRouter's answer: %w", err)
+		// Not wrapped: a malformed body or trailer is quoted in the error.
+		if cerr := req.Context().Err(); cerr != nil {
+			return nil, cerr
+		}
+		return nil, errors.New("could not read OpenRouter's answer")
 	}
 	if len(data) > maxReply {
 		return nil, fmt.Errorf("OpenRouter's answer is larger than %d MiB", maxReply>>20)
