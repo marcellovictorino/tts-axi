@@ -111,6 +111,10 @@ a second. The narration sets how long the agent works: leave about 6 s of
 words between the question and the tool click, and about 4 s between the tool
 and the answer. Say on the slide that the session is scripted.
 
+## Hosted voice (opt-in, paid)
+
+`tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks the deck through OpenRouter instead of the local voice. It sends the notes' text off the Mac and costs money, so use it only when the person asks for the polished version, after they approved the local draft. Run it with `--estimate` first and tell them the cost; the render is refused over `--max-cost` (default 1 dollar). The key is `OPENROUTER_API_KEY` in the environment; never print it. Delivery directions such as `[warm]` or `[curious]` in the notes go to Eleven v3 and v4 models and are removed for the local voice, transcript and captions; an unknown direction is refused before spending. `[pause]` and `[click]` are tts-axi's own. Clips are saved by model, voice and text, so re-running after an edit pays only for the changed steps.
+
 ## Pacing defaults
 
 - One idea per slide, two to six clicks, about 10 to 30 s of narration.

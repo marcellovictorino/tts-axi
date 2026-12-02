@@ -1,0 +1,110 @@
+package hosted
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// A direction is a short bracketed word or phrase that tells an expressive
+// voice how to say what follows: [warm], [laughs softly]. tts-axi's own
+// [pause] and [click] markers are parsed before text reaches this file, so a
+// bracket seen here is always a direction. Digits are excluded so that a
+// citation such as [1] is left alone.
+var directionRE = regexp.MustCompile(`\[\s*([A-Za-z][A-Za-z '-]*?)\s*\]`)
+
+var (
+	spaceRE  = regexp.MustCompile(`\s+`)
+	beforeRE = regexp.MustCompile(` +([,.;:!?])`)
+)
+
+// Strip removes the directions from a text, for voices that would say them
+// aloud and for captions and transcripts.
+func Strip(text string) string {
+	text = directionRE.ReplaceAllString(text, " ")
+	text = beforeRE.ReplaceAllString(spaceRE.ReplaceAllString(text, " "), "$1")
+	return strings.TrimSpace(text)
+}
+
+// Directions lists the directions in a text, lower-cased, in order.
+func Directions(text string) []string {
+	var out []string
+	for _, m := range directionRE.FindAllStringSubmatch(text, -1) {
+		out = append(out, strings.ToLower(spaceRE.ReplaceAllString(m[1], " ")))
+	}
+	return out
+}
+
+// known is the set of directions the ElevenLabs v3 and v4 models act on. An
+// unlisted word would be spoken or ignored, and either way the clip is paid
+// for, so tts-axi refuses before any spend. To allow another, add it here.
+var known = map[string]bool{}
+
+func init() {
+	for _, d := range []string{
+		"angry", "calm", "cheerful", "chuckles", "clears throat", "confident", "crying", "curious",
+		"excited", "exhales", "gasps", "gentle", "happy", "hesitant", "laughs", "laughs harder",
+		"laughing", "mischievously", "nervous", "proud", "sad", "sarcastic", "serious", "shouts",
+		"sighs", "snorts", "starts laughing", "surprised", "thoughtful", "warm", "whispering",
+		"whispers", "wheezing",
+	} {
+		known[d] = true
+	}
+}
+
+// KnownDirections lists the accepted directions, sorted, for help lines.
+func KnownDirections() []string {
+	out := make([]string, 0, len(known))
+	for d := range known {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Policy says how a model gets directions: sent as written, or removed.
+type Policy int
+
+const (
+	// Remove strips directions before sending: the model has no tags.
+	Remove Policy = iota
+	// Pass sends directions as written.
+	Pass
+)
+
+// PolicyFor returns how a model treats directions, or an error for a model
+// tts-axi does not know how to prepare text for.
+func PolicyFor(model string) (Policy, error) {
+	name, ok := strings.CutPrefix(model, "elevenlabs/")
+	if !ok || name == "" {
+		return Remove, fmt.Errorf("tts-axi prepares text only for ElevenLabs models (elevenlabs/...), not %q", model)
+	}
+	switch {
+	case strings.HasPrefix(name, "eleven-v3"), strings.HasPrefix(name, "eleven-v4"):
+		return Pass, nil
+	}
+	return Remove, nil
+}
+
+// Prepare returns the text to send for a model. With Pass, every direction
+// must be one the models act on.
+func Prepare(model, text string) (string, error) {
+	p, err := PolicyFor(model)
+	if err != nil {
+		return "", err
+	}
+	if p == Remove {
+		return Strip(text), nil
+	}
+	var bad []string
+	for _, d := range Directions(text) {
+		if !known[d] {
+			bad = append(bad, "["+d+"]")
+		}
+	}
+	if len(bad) > 0 {
+		return "", fmt.Errorf("%s is not a direction %s acts on", strings.Join(bad, ", "), model)
+	}
+	return strings.TrimSpace(spaceRE.ReplaceAllString(text, " ")), nil
+}

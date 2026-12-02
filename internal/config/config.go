@@ -74,6 +74,19 @@ func (p Paths) QwenHelperDir() string { return filepath.Join(p.Home, "qwen") }
 // beside the models, outside the library and any repository.
 func (p Paths) VoicesDir() string { return filepath.Join(p.Home, "voices") }
 
+// HostedCacheDir holds the paid clips of the hosted route, one mp3 per
+// model, voice, language and text.
+func (p Paths) HostedCacheDir() string { return filepath.Join(p.Home, "cache", "hosted") }
+
+// Hosted holds the defaults for deck --hosted. The model is never defaulted:
+// text leaves the Mac only when a run names one.
+type Hosted struct {
+	// Voice is the hosted voice used when --voice is not given.
+	Voice string `toml:"voice"`
+	// MaxCost is the render cap in US dollars when --max-cost is not given.
+	MaxCost *float64 `toml:"max_cost"`
+}
+
 // Settings are the values a person may change in config.toml. Every field is
 // optional; zero values mean "use the default".
 type Settings struct {
@@ -88,6 +101,8 @@ type Settings struct {
 	// BaseURL is where the library is served, for example a Tailscale address.
 	// feed.xml needs it for absolute links; without it links are relative.
 	BaseURL string `toml:"base_url"`
+	// Hosted sets the defaults for the opt-in hosted voice route.
+	Hosted Hosted `toml:"hosted"`
 }
 
 // DefaultSpeed is the duration_delta used when none is configured: a little
@@ -113,7 +128,7 @@ func Load(p *Paths) (Settings, error) {
 		for i, k := range extra {
 			keys[i] = k.String()
 		}
-		return s, fmt.Errorf("%s: unknown setting %s (valid: speed, voices, library, base_url)", p.Config, strings.Join(keys, ", "))
+		return s, fmt.Errorf("%s: unknown setting %s (valid: speed, voices, library, base_url, hosted)", p.Config, strings.Join(keys, ", "))
 	}
 	if s.Library != "" && os.Getenv("TTS_AXI_LIBRARY") == "" {
 		p.Library = expandHome(s.Library)

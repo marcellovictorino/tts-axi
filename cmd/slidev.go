@@ -10,6 +10,7 @@ import (
 
 	"github.com/marcellovictorino/tts-axi/internal/engine"
 	"github.com/marcellovictorino/tts-axi/internal/guard"
+	"github.com/marcellovictorino/tts-axi/internal/hosted"
 	"github.com/marcellovictorino/tts-axi/internal/library"
 	"github.com/marcellovictorino/tts-axi/internal/output"
 	"github.com/marcellovictorino/tts-axi/internal/script"
@@ -110,7 +111,15 @@ func slidevLines(sd slidev.Deck, v voices.Voice) []line {
 			}
 			for _, seg := range script.NotesScript(step) {
 				seg.Chapter = chapter
-				lines = append(lines, line{Segment: seg, Voice: v})
+				sent := seg.Text
+				if !seg.IsPause() {
+					// Directions such as [warm] are for a hosted voice; a local
+					// voice would say the word, and captions must not show it.
+					if seg.Text = hosted.Strip(sent); seg.Text == "" {
+						continue
+					}
+				}
+				lines = append(lines, line{Segment: seg, Voice: v, Sent: sent})
 			}
 		}
 		chapter++

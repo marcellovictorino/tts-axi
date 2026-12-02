@@ -54,13 +54,18 @@ const (
 	CPU     Route = "cpu"      // the same Core ML bundle on the CPU (English)
 	PttsCPU Route = "ptts-cpu" // ptts with the multilingual model on the CPU
 	QwenMLX Route = "qwen-mlx" // Qwen3-TTS Base through mlx-audio, for cloned voices
+	Hosted  Route = "hosted"   // a paid voice through OpenRouter; nothing runs locally
 )
 
 // Model names the speech model behind a route: phonon for every built-in
-// voice, qwen for cloned voices.
+// voice, qwen for cloned voices. The hosted route's model is named by the
+// run, so it reports "hosted" here.
 func (r Route) Model() string {
-	if r == QwenMLX {
+	switch r {
+	case QwenMLX:
 		return "qwen"
+	case Hosted:
+		return "hosted"
 	}
 	return "phonon"
 }

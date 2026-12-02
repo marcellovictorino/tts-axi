@@ -107,7 +107,7 @@ func produce(cmd *cobra.Command, a *App, f *speakFlags, kind, title string, chap
 		return err
 	}
 	defer s.close()
-	sp, err := speakLines(ctx, a, s.stage, lines, speed, f.engine == "cpu")
+	sp, err := speakLines(ctx, a, s.stage, lines, speed, f.engine == "cpu", nil)
 	if err != nil {
 		return err
 	}
