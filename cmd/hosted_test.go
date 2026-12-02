@@ -440,3 +440,43 @@ func TestHostedRenderReadsThePriceOnce(t *testing.T) {
 		t.Errorf("%d model-list requests for one render, want 1", n)
 	}
 }
+
+// Intent (the approved plan: the stand-in serves one real recorded ElevenLabs
+// clip): the mp3 in testdata is a real Eleven v4 Turbo reply through
+// OpenRouter (3.36 s, 44.1 kHz mono, an ID3 tag, a Lavf encoder tag), unlike
+// the clips ffmpeg makes for the other tests. The render accepts it, caches
+// the reply as sent, and times the click from its measured length.
+func TestHostedRenderAcceptsARecordedElevenLabsReply(t *testing.T) {
+	const recorded = 3.36 // seconds, from ffprobe on the saved reply
+	e, srv, _ := hostedEnv(t)
+	clip, err := os.ReadFile(filepath.Join("testdata", "elevenlabs-v4-turbo-recorded.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SetReply(clip)
+	deck := e.write("recorded.md", "# One\n\n<!-- Hello, this is a short test of the hosted voice. [click] Second. -->\n")
+	e.hostedRun(deck).ok(t)
+
+	saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*.mp3"))
+	if len(saved) != 2 {
+		t.Fatalf("%d cached clips, want 2: %v", len(saved), saved)
+	}
+	found := false
+	for _, p := range saved {
+		if b, _ := os.ReadFile(p); string(b) == string(clip) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the recorded reply was not cached as sent")
+	}
+
+	src, _ := os.ReadFile(filepath.Join(e.dir, "recorded-narration", "slidev", "slides.md"))
+	_, cues := readCues(t, string(src), 0)
+	// Trimming only removes silence, so the first step lasts at most the
+	// recorded length plus its padding, and still most of it.
+	max := recorded + 2*clipPad.Seconds() + clickLead.Seconds()
+	if len(cues) != 1 || cues[0] > max+0.12 || cues[0] < recorded/2 {
+		t.Errorf("click cues %v, want one between %.2f and %.2f s", cues, recorded/2, max)
+	}
+}
