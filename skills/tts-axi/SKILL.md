@@ -82,8 +82,12 @@ pacing, recording to MP4 and sharing. The narration goes beside the deck
 - tts-axi protects memory: it stops on critical memory pressure, any pressure
   rise or fast swap growth, retries once on the CPU, and otherwise fails and
   writes nothing. Report a failure; do not retry in a loop.
-- The `engine` field says what spoke: `ane` (Neural Engine), `cpu`, or
-  `ptts-cpu` (Portuguese and French). A `fallback` field says why the Neural
+- The `engine` field says what spoke: `ane` (Neural Engine), `cpu`,
+  `ptts-cpu` (Portuguese and French), or `hosted` (a paid OpenRouter voice,
+  only when the user asked for `deck --slidev --hosted`; the `model` field then
+  names it). Never add `--hosted` on your own: it sends the text off the Mac and
+  costs money. See the hosted voice section of
+  [references/slidev.md](references/slidev.md). A `fallback` field says why the Neural
   Engine was not used.
 - Portuguese and French need the `phonon-40m-multilingual` model, which
   `tts-axi doctor --fix` downloads once with no account or token

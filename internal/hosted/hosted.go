@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -42,16 +43,12 @@ type Request struct {
 	Model, Voice, Lang, Text string
 }
 
-// StatusError is a refusal from the service. Its message carries the status
-// and the start of the reply, never the request or the key.
-type StatusError struct {
-	Status int
-	Body   string
-}
+// StatusError is a refusal from the service. It carries the status only: the
+// reply's body is provider text that can echo the request, so it is never
+// printed.
+type StatusError struct{ Status int }
 
-func (e *StatusError) Error() string {
-	return fmt.Sprintf("OpenRouter answered %d: %s", e.Status, e.Body)
-}
+func (e *StatusError) Error() string { return fmt.Sprintf("OpenRouter answered %d", e.Status) }
 
 func (c Client) base() string {
 	if c.Base != "" {
@@ -60,12 +57,20 @@ func (c Client) base() string {
 	return DefaultBase
 }
 
+// client refuses redirects: the key and the notes go to the address tts-axi
+// was given and nowhere a reply points to.
 func (c Client) client() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
+	base := c.HTTP
+	if base == nil {
+		base = http.DefaultClient
 	}
-	return http.DefaultClient
+	cp := *base
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &cp
 }
+
+// maxReply bounds one reply; a speech clip is a few hundred kilobytes.
+const maxReply = 16 << 20
 
 // Speak returns the mp3 for one clip.
 func (c Client) Speak(ctx context.Context, r Request) ([]byte, error) {
@@ -94,16 +99,15 @@ func (c Client) do(req *http.Request) ([]byte, error) {
 		return nil, fmt.Errorf("reaching OpenRouter: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, &StatusError{Status: resp.StatusCode}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading OpenRouter's answer: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		msg := strings.TrimSpace(string(data))
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-		return nil, &StatusError{Status: resp.StatusCode, Body: msg}
+	if len(data) > maxReply {
+		return nil, fmt.Errorf("OpenRouter's answer is larger than %d MiB", maxReply>>20)
 	}
 	return data, nil
 }
@@ -135,7 +139,8 @@ func (c Client) PricePerChar(ctx context.Context, model string) (float64, error)
 			continue
 		}
 		p, err := strconv.ParseFloat(m.Pricing.Prompt, 64)
-		if err != nil || p < 0 {
+		// ParseFloat accepts "NaN" and "Inf", which would defeat the cap.
+		if err != nil || p < 0 || math.IsNaN(p) || math.IsInf(p, 0) {
 			return 0, fmt.Errorf("OpenRouter lists no usable price for %s", model)
 		}
 		return p, nil

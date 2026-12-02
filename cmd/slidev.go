@@ -98,8 +98,7 @@ func contains(list []string, v string) bool {
 
 // slidevLines turns the narrated slides' steps into lines: each click starts
 // with a cue, a clickPause of silence marked as the click.
-func slidevLines(sd slidev.Deck, v voices.Voice) []line {
-	var lines []line
+func slidevLines(sd slidev.Deck, v voices.Voice) (lines []line, directions []string) {
 	chapter := 0
 	for _, s := range sd.Slides {
 		if s.Hidden {
@@ -112,6 +111,7 @@ func slidevLines(sd slidev.Deck, v voices.Voice) []line {
 			for _, seg := range script.NotesScript(step) {
 				seg.Chapter = chapter
 				sent := seg.Text
+				directions = append(directions, hosted.Directions(sent)...)
 				if !seg.IsPause() {
 					// Directions such as [warm] are for a hosted voice; a local
 					// voice would say the word, and captions must not show it.
@@ -124,7 +124,7 @@ func slidevLines(sd slidev.Deck, v voices.Voice) []line {
 		}
 		chapter++
 	}
-	return lines
+	return lines, directions
 }
 
 // finishSlidev writes the narrated deck folder into the staged episode and,

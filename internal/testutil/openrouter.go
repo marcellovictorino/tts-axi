@@ -30,8 +30,14 @@ type OpenRouter struct {
 
 	mu       sync.Mutex
 	requests []SpeechRequest
-	// FailAt, when above zero, answers the FailAt-th speech request with 429.
+	// FailAt, when above zero, answers the FailAt-th speech request with 429
+	// and a body that echoes the request's credentials, as a careless
+	// provider might.
 	FailAt int
+	// RedirectTo, when set, answers every speech request with a redirect.
+	RedirectTo string
+	// Reply, when set, replaces the mp3 the stand-in answers with.
+	Reply []byte
 }
 
 // Prices are dollars per character, as OpenRouter lists them: $40 per million
@@ -40,6 +46,8 @@ var openRouterPrices = map[string]string{
 	"elevenlabs/eleven-v4-turbo":   "0.00004",
 	"elevenlabs/eleven-v4":         "0.00008",
 	"elevenlabs/eleven-flash-v2.5": "0.00004",
+	// A catalogue entry whose price would defeat a cost cap.
+	"elevenlabs/eleven-nan-price": "NaN",
 }
 
 // StartOpenRouter serves the stand-in until the test ends.
@@ -67,9 +75,21 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 		o.requests = append(o.requests, SpeechRequest{Auth: r.Header.Get("Authorization"), Body: body})
 		n := len(o.requests)
 		fail := o.FailAt > 0 && n == o.FailAt
+		redirect := o.RedirectTo
 		o.mu.Unlock()
+		if redirect != "" {
+			http.Redirect(w, r, redirect, http.StatusTemporaryRedirect)
+			return
+		}
 		if fail {
-			http.Error(w, `{"error":"rate limited"}`, http.StatusTooManyRequests)
+			http.Error(w, `{"error":"rate limited","echo":"`+r.Header.Get("Authorization")+`"}`, http.StatusTooManyRequests)
+			return
+		}
+		o.mu.Lock()
+		reply := o.Reply
+		o.mu.Unlock()
+		if reply != nil {
+			_, _ = w.Write(reply)
 			return
 		}
 		text, _ := body["input"].(string)

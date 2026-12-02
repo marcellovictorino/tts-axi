@@ -68,6 +68,9 @@ func Record(ctx context.Context, r Recording) (Frames, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, r.Node, script, r.Deck, r.Frames, r.Chrome, r.Slidev, fmt.Sprint(port), fmt.Sprintf("%.3f", r.Seconds))
 	cmd.Dir = r.Deck
+	// The deck's own code runs in this process; it must not see the key of
+	// the hosted voice route.
+	cmd.Env = withoutEnv(os.Environ(), "OPENROUTER_API_KEY")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := guard.Run(ctx, r.Sampler, r.Limits, base, cmd)
 	if cmd.Process != nil {
@@ -222,4 +225,15 @@ func SRT(cs []Caption) string {
 func srtTime(d time.Duration) string {
 	ms := d.Milliseconds()
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
+}
+
+// withoutEnv returns env without the named variable.
+func withoutEnv(env []string, name string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, name+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

@@ -3,15 +3,18 @@ package hosted
 import "testing"
 
 // Intent (direction removal: Phonon would say a bracketed word aloud, and
-// captions must not show one): a direction goes, the words and punctuation
-// around it stay, and a bracketed number is not a direction.
+// captions must not show one; unrelated local text stays as written): a
+// direction goes with the spaces around it, nothing else changes, and a
+// bracketed number is not a direction.
 func TestStripRemovesDirectionsOnly(t *testing.T) {
 	for in, want := range map[string]string{
-		"[warm] Welcome  to the talk.":    "Welcome to the talk.",
+		"[warm] Welcome to the talk.":     "Welcome to the talk.",
 		"Well [sighs] , that is it.":      "Well, that is it.",
 		"See reference [1] for details.":  "See reference [1] for details.",
 		"[laughs softly] [proud] Twenty.": "Twenty.",
 		"[curious]":                       "",
+		"Bonjour : ça va ?  Oui !":        "Bonjour : ça va ?  Oui !",
+		"Dites [chaleureux] bonjour.":     "Dites bonjour.",
 	} {
 		if got := Strip(in); got != want {
 			t.Errorf("Strip(%q) = %q, want %q", in, got, want)
@@ -19,16 +22,18 @@ func TestStripRemovesDirectionsOnly(t *testing.T) {
 	}
 }
 
-// Intent (unknown directions are a usage error before any spend): v3 and v4
-// models keep known directions and refuse others; other ElevenLabs models
-// get plain text; a non-ElevenLabs model is refused.
-func TestPrepareFollowsTheModel(t *testing.T) {
-	got, err := Prepare("elevenlabs/eleven-v4-turbo", "[Warm]  Hello. [laughs harder] Ha.")
-	if err != nil || got != "[Warm] Hello. [laughs harder] Ha." {
-		t.Errorf("v4 turbo: %q, %v", got, err)
+// Intent (unknown directions are refused before any spend, for every model):
+// Check refuses an unlisted direction whichever model is chosen; Prepare keeps
+// directions for v3 and v4, removes them for other ElevenLabs models, and
+// refuses a model tts-axi cannot prepare text for.
+func TestDirectionsFollowTheModel(t *testing.T) {
+	for _, m := range []string{"elevenlabs/eleven-v3", "elevenlabs/eleven-flash-v2.5"} {
+		if err := Check(m, Directions("[Warm] Hi. [sparkly] [laughs harder]")); err == nil || err.Error() != "[sparkly] is not a direction "+m+" acts on" {
+			t.Errorf("%s: %v", m, err)
+		}
 	}
-	if _, err := Prepare("elevenlabs/eleven-v3", "[sparkly] Hi."); err == nil {
-		t.Error("an unknown direction was accepted")
+	if got, err := Prepare("elevenlabs/eleven-v4-turbo", "[Warm] Hello. [laughs harder] Ha."); err != nil || got != "[Warm] Hello. [laughs harder] Ha." {
+		t.Errorf("v4 turbo: %q, %v", got, err)
 	}
 	if got, err := Prepare("elevenlabs/eleven-multilingual-v2", "[warm] Hi."); err != nil || got != "Hi." {
 		t.Errorf("multilingual v2: %q, %v", got, err)

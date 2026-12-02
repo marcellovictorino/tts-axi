@@ -278,6 +278,28 @@ func pcmData(data []byte) ([]byte, error) {
 	return nil, fmt.Errorf("no data chunk")
 }
 
+// MP3ToReference decodes an mp3 into a 24 kHz mono 16-bit WAV. The input is
+// forced to be mp3 rather than guessed, any decoding error fails it (so a
+// truncated reply is refused), and at most maxLen of audio is written, so a
+// reply cannot grow without bound.
+func MP3ToReference(ctx context.Context, ffmpeg, in, out string, maxLen time.Duration) error {
+	if err := runFFmpeg(ctx, ffmpeg, []string{"-y", "-v", "error", "-xerror", "-f", "mp3", "-i", in, "-vn",
+		"-t", fmt.Sprintf("%.0f", maxLen.Seconds()+1), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", out}); err != nil {
+		return err
+	}
+	d, err := Duration(out)
+	if err != nil {
+		return err
+	}
+	if d > maxLen {
+		return fmt.Errorf("the clip is %.0f s, longer than the %.0f s a step may take", d.Seconds(), maxLen.Seconds())
+	}
+	if d <= 0 {
+		return fmt.Errorf("the clip is empty")
+	}
+	return nil
+}
+
 // ToReference converts any audio file ffmpeg can read into a 24 kHz mono
 // 16-bit WAV, the form a cloned voice's reference clip is stored in.
 func ToReference(ctx context.Context, ffmpeg, in, out string) error {

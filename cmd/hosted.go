@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,20 +16,16 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/output"
 )
 
-// hostedBase is where the speech endpoint lives; tests point it at a
-// stand-in server with TTS_AXI_OPENROUTER_BASE.
-func hostedBase() string {
-	if v := os.Getenv("TTS_AXI_OPENROUTER_BASE"); v != "" {
-		return v
-	}
-	return hosted.DefaultBase
-}
+// maxStep is the longest clip one click step may take; a longer reply is
+// refused rather than decoded.
+const maxStep = 10 * time.Minute
 
 // hostedRun is one --hosted render: the model and voice that speak, the
 // language, and the cap on what it may cost.
 type hostedRun struct {
 	Model, Voice, Lang string
 	MaxCost            float64
+	price              float64 // dollars per character, set by estimate
 	client             hosted.Client
 	cache              hosted.Cache
 }
@@ -48,12 +45,12 @@ func newHostedRun(a *App, model, voice, lang string, maxCost float64, maxCostGiv
 	if !maxCostGiven && a.settings.Hosted.MaxCost != nil {
 		maxCost = *a.settings.Hosted.MaxCost
 	}
-	if maxCost <= 0 {
+	if !(maxCost > 0) || math.IsInf(maxCost, 0) {
 		return nil, output.Usage([]string{"for example --max-cost 1"}, "--max-cost must be more than 0 dollars")
 	}
 	return &hostedRun{
 		Model: model, Voice: voice, Lang: lang, MaxCost: maxCost,
-		client: hosted.Client{HTTP: a.deps.HTTP, Base: hostedBase()},
+		client: hosted.Client{HTTP: a.deps.HTTP, Base: a.deps.HostedBase},
 		cache:  hosted.Cache{Dir: a.paths.HostedCacheDir()},
 	}, nil
 }
@@ -61,14 +58,19 @@ func newHostedRun(a *App, model, voice, lang string, maxCost float64, maxCostGiv
 // prepare sets each spoken line's text as sent, before any spend: directions
 // kept for models that act on them, removed for the rest. A direction the
 // model does not know is a usage error.
-func (h *hostedRun) prepare(lines []line) error {
+func (h *hostedRun) prepare(lines []line, directions []string) error {
+	// Every direction is checked, including those on a line that held nothing
+	// else and so is not sent: a typo there would otherwise pass silently.
+	if err := hosted.Check(h.Model, directions); err != nil {
+		return output.Usage([]string{"accepted directions: " + joinWords(hosted.KnownDirections()), "or remove the bracket; nothing was spoken or paid for"}, "%v", err)
+	}
 	for i, l := range lines {
 		if l.IsPause() {
 			continue
 		}
 		sent, err := hosted.Prepare(h.Model, l.Sent)
 		if err != nil {
-			return output.Usage([]string{"accepted directions: " + joinWords(hosted.KnownDirections()), "or remove the bracket; nothing was spoken or paid for"}, "%v", err)
+			return output.Usage(nil, "%v", err)
 		}
 		lines[i].Sent = sent
 	}
@@ -118,6 +120,10 @@ func (h *hostedRun) estimate(ctx context.Context, lines []line) (estimate, error
 	}
 	e.PerMillion = price * 1e6
 	e.Cost = float64(e.Chars) * price
+	if math.IsNaN(e.Cost) || math.IsInf(e.Cost, 0) {
+		return e, output.Fail([]string{"nothing was spoken or paid for"}, "the cost of this render cannot be worked out")
+	}
+	h.price = price
 	return e, nil
 }
 
@@ -135,7 +141,7 @@ func speakHosted(ctx context.Context, a *App, stage string, lines []line, h *hos
 		}
 	}
 	h.client.Key = os.Getenv(hosted.KeyEnv)
-	done := 0
+	done, chars := 0, 0
 	for i, l := range lines {
 		if l.IsPause() {
 			continue
@@ -148,6 +154,14 @@ func speakHosted(ctx context.Context, a *App, stage string, lines []line, h *hos
 				return res, output.Fail([]string{"export " + hosted.KeyEnv + " with an OpenRouter key; tts-axi reads it from the environment and never prints or stores it", "nothing was written"},
 					"--hosted needs %s, which is not set", hosted.KeyEnv)
 			}
+			// The cap was checked against the clips saved when the estimate was
+			// made; a clip that has gone since is a request the estimate did
+			// not price, so every request is held to the same cap.
+			chars += hosted.Chars(l.Sent)
+			if float64(chars)*h.price > h.MaxCost {
+				return res, output.Fail([]string{"a saved clip went missing since the estimate; run again to price it, or raise --max-cost", "clips already paid for are saved", "nothing was written"},
+					"clip %d would take this render over the --max-cost of $%s", done, usd(h.MaxCost))
+			}
 			a.printer.Progress("speaking hosted clip %d of %d", done, todo)
 			mp3, err := h.client.Speak(ctx, hosted.Request{Model: h.Model, Voice: h.Voice, Lang: h.Lang, Text: l.Sent})
 			if err != nil {
@@ -159,8 +173,8 @@ func speakHosted(ctx context.Context, a *App, stage string, lines []line, h *hos
 				return res, output.Fail(nil, "%v", err)
 			}
 			wav := filepath.Join(stage, fmt.Sprintf("line-%04d.wav", i+1))
-			if err := audio.ToReference(ctx, "ffmpeg", tmp, wav); err != nil {
-				return res, output.Fail([]string{"nothing was written"}, "OpenRouter's reply for clip %d is not audio: %v", done, err)
+			if err := audio.MP3ToReference(ctx, "ffmpeg", tmp, wav, maxStep); err != nil {
+				return res, output.Fail([]string{"nothing was written"}, "OpenRouter's reply for clip %d is not a usable mp3: %v", done, err)
 			}
 			if err := h.cache.Put(key, mp3); err != nil {
 				return res, output.Fail(nil, "saving the clip: %v", err)
@@ -168,7 +182,7 @@ func speakHosted(ctx context.Context, a *App, stage string, lines []line, h *hos
 			res.wavs[i] = wav
 		} else {
 			res.wavs[i] = filepath.Join(stage, fmt.Sprintf("line-%04d.wav", i+1))
-			if err := audio.ToReference(ctx, "ffmpeg", src, res.wavs[i]); err != nil {
+			if err := audio.MP3ToReference(ctx, "ffmpeg", src, res.wavs[i], maxStep); err != nil {
 				return res, output.Fail([]string{"delete " + src + " and run again"}, "the saved clip is damaged: %v", err)
 			}
 		}

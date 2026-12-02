@@ -1,12 +1,17 @@
 package cmd
 
 import (
+	"context"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/marcellovictorino/tts-axi/internal/engine"
+	"github.com/marcellovictorino/tts-axi/internal/hosted"
+	"github.com/marcellovictorino/tts-axi/internal/output"
+	"github.com/marcellovictorino/tts-axi/internal/script"
 	"github.com/marcellovictorino/tts-axi/internal/testutil"
 )
 
@@ -22,7 +27,7 @@ func hostedEnv(t *testing.T) (*env, *testutil.OpenRouter, string) {
 	t.Helper()
 	e := newEnv(t)
 	srv := testutil.StartOpenRouter(t)
-	t.Setenv("TTS_AXI_OPENROUTER_BASE", srv.URL)
+	e.hosted = srv.URL
 	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-key-123")
 	return e, srv, e.write("talk.md", directedDeck)
 }
@@ -160,8 +165,9 @@ func TestHostedFailureMidDeckKeepsPaidClips(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	srv.FailAt = 3
 	r := e.hostedRun(deck).fails(t, 1, "answered 429")
-	if strings.Contains(r.out+r.err, "sk-or-test-key-123") {
-		t.Error("the key reached an error")
+	// The stand-in's 429 body echoes the key; no provider text may be printed.
+	if strings.Contains(r.out+r.err, "sk-or-test-key-123") || strings.Contains(r.out+r.err, "rate limited") {
+		t.Errorf("provider text reached an error:\n%s%s", r.out, r.err)
 	}
 	if _, err := os.Stat(e.narration()); err == nil {
 		t.Error("a failed render wrote the narration")
@@ -238,5 +244,107 @@ func TestHostedFlagMistakes(t *testing.T) {
 	}
 	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("%d requests from mistakes and estimates", n)
+	}
+}
+
+// Intent (review: the key and the notes go only to OpenRouter): a redirect
+// from the service is not followed, so neither the key nor the notes reach
+// another address.
+func TestHostedDoesNotFollowRedirects(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	elsewhere := testutil.StartOpenRouter(t)
+	srv.RedirectTo = elsewhere.URL + "/audio/speech"
+	e.hostedRun(deck).fails(t, 1, "answered 307")
+	if n := len(elsewhere.Requests()); n != 0 {
+		t.Errorf("%d requests followed a redirect, carrying the key and the notes", n)
+	}
+}
+
+// Intent (valid spending limits, the approved cap): a price that is not a
+// finite number, or a model with none, refuses the render before any request.
+func TestHostedRefusesAnUnusablePrice(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-nan-price", "--voice", "george").fails(t, 1, "no usable price")
+	e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-unlisted", "--voice", "george").fails(t, 1, "lists no speech model")
+	for _, cap := range []string{"NaN", "Inf"} {
+		e.hostedRun(deck, "--max-cost", cap).fails(t, 2, "--max-cost")
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests with an unusable price or cap", n)
+	}
+}
+
+// Intent (the cap holds when a saved clip has gone since the estimate): the
+// render prices every request itself, so a clip that is no longer saved
+// cannot take it over the cap. The 40-character step costs $0.0016 at
+// $40 per million characters; the cap is $0.001.
+func TestHostedCapHoldsForAClipTheEstimateCountedAsSaved(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	a := &App{deps: Deps{}}
+	var out, errOut strings.Builder
+	a.printer, _ = output.NewPrinter(&out, &errOut, "toon", false)
+	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.001, price: 0.00004,
+		client: hosted.Client{Base: srv.URL}, cache: hosted.Cache{Dir: filepath.Join(e.dir, "cache")}}
+	lines := []line{{Segment: script.Segment{Text: "x", Chapter: 0}, Sent: strings.Repeat("a", 40)}}
+	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
+		t.Errorf("speakHosted: %v", err)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests over the cap", n)
+	}
+}
+
+// Intent (the review: a reply is checked before it is trusted): a reply that
+// is not an mp3 is refused and never saved as a clip.
+func TestHostedRefusesAReplyThatIsNotAnMP3(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	srv.Reply = []byte("<html>not audio</html>")
+	e.hostedRun(deck).fails(t, 1, "not a usable mp3")
+	if saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*")); len(saved) != 0 {
+		t.Errorf("a bad reply was saved: %v", saved)
+	}
+}
+
+// Intent (the review: a direction typo is refused before spend, whichever
+// model and wherever it sits): a step that holds only a direction, and an
+// accented one, are checked too, for a model that removes directions as well.
+func TestHostedChecksEveryDirection(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	for name, notes := range map[string]string{
+		"alone":    "One. [click] [sparkly] [click] Three.",
+		"accented": "One. [chaleureux] Two.",
+	} {
+		deck := e.write(name+".md", "# One\n\n<!-- "+notes+" -->\n")
+		e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-flash-v2.5", "--voice", "george").fails(t, 2, "is not a direction")
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests for unknown directions", n)
+	}
+}
+
+// Intent (the review: hosted video shows no direction): the published
+// captions and transcript carry the spoken words without the directions.
+func TestHostedVideoCaptionsHaveNoDirections(t *testing.T) {
+	e, _, deck := hostedEnv(t)
+	testutil.SetNodeVersion(t, engine.SlidevNode)
+	testutil.InstallSlidev(t, filepath.Join(e.dir, "tts"))
+	e.run("deck", deck, "--video", "--hosted", turbo, "--voice", "george").ok(t)
+	srt, err := os.ReadFile(filepath.Join(e.narration(), "captions.srt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := os.ReadFile(filepath.Join(e.narration(), "transcript.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"captions.srt": srt, "transcript.md": tr} {
+		if !strings.Contains(string(b), "Welcome to the talk.") {
+			t.Errorf("%s lacks the words:\n%s", name, b)
+		}
+		for _, d := range []string{"warm", "proud", "curious"} {
+			if strings.Contains(string(b), d) {
+				t.Errorf("%s shows the direction %q", name, d)
+			}
+		}
 	}
 }

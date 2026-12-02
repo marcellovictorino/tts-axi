@@ -12,19 +12,32 @@ import (
 // [pause] and [click] markers are parsed before text reaches this file, so a
 // bracket seen here is always a direction. Digits are excluded so that a
 // citation such as [1] is left alone.
-var directionRE = regexp.MustCompile(`\[\s*([A-Za-z][A-Za-z '-]*?)\s*\]`)
+var directionRE = regexp.MustCompile(`\[\s*(\p{L}[\p{L} '’-]*?)\s*\]`)
 
-var (
-	spaceRE  = regexp.MustCompile(`\s+`)
-	beforeRE = regexp.MustCompile(` +([,.;:!?])`)
-)
+var spaceRE = regexp.MustCompile(`\s+`)
 
 // Strip removes the directions from a text, for voices that would say them
-// aloud and for captions and transcripts.
+// aloud and for captions and transcripts. A text without directions comes
+// back untouched; otherwise only the spaces around each direction change.
 func Strip(text string) string {
-	text = directionRE.ReplaceAllString(text, " ")
-	text = beforeRE.ReplaceAllString(spaceRE.ReplaceAllString(text, " "), "$1")
-	return strings.TrimSpace(text)
+	idx := directionRE.FindAllStringIndex(text, -1)
+	if idx == nil {
+		return text
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range idx {
+		b.WriteString(strings.TrimRight(text[last:m[0]], " \t"))
+		last = m[1]
+		rest := strings.TrimLeft(text[last:], " \t")
+		last = len(text) - len(rest)
+		// One space joins the words either side; none before punctuation.
+		if b.Len() > 0 && rest != "" && !strings.ContainsRune(",.;:!?", []rune(rest)[0]) {
+			b.WriteByte(' ')
+		}
+	}
+	b.WriteString(text[last:])
+	return strings.TrimSpace(b.String())
 }
 
 // Directions lists the directions in a text, lower-cased, in order.
@@ -87,8 +100,24 @@ func PolicyFor(model string) (Policy, error) {
 	return Remove, nil
 }
 
-// Prepare returns the text to send for a model. With Pass, every direction
-// must be one the models act on.
+// Check refuses any direction the models do not know, whichever model is
+// chosen: an unknown bracket is most likely a typo, and nothing should be paid
+// for until it is fixed.
+func Check(model string, directions []string) error {
+	var bad []string
+	for _, d := range directions {
+		if !known[d] {
+			bad = append(bad, "["+d+"]")
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("%s is not a direction %s acts on", strings.Join(bad, ", "), model)
+	}
+	return nil
+}
+
+// Prepare returns the text to send for a model: directions kept for a model
+// that acts on them, removed for the rest. It assumes Check has passed.
 func Prepare(model, text string) (string, error) {
 	p, err := PolicyFor(model)
 	if err != nil {
@@ -97,14 +126,5 @@ func Prepare(model, text string) (string, error) {
 	if p == Remove {
 		return Strip(text), nil
 	}
-	var bad []string
-	for _, d := range Directions(text) {
-		if !known[d] {
-			bad = append(bad, "["+d+"]")
-		}
-	}
-	if len(bad) > 0 {
-		return "", fmt.Errorf("%s is not a direction %s acts on", strings.Join(bad, ", "), model)
-	}
-	return strings.TrimSpace(spaceRE.ReplaceAllString(text, " ")), nil
+	return text, nil
 }

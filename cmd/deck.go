@@ -171,9 +171,9 @@ or a retry pays only for clips that changed.
 			}
 			title := firstNonEmpty(f.title, d.Title)
 			if slidevMode {
-				lines := slidevLines(sd, v)
+				lines, directions := slidevLines(sd, v)
 				if h != nil {
-					if err := h.prepare(lines); err != nil {
+					if err := h.prepare(lines, directions); err != nil {
 						return err
 					}
 					est, err := h.estimate(cmd.Context(), lines)

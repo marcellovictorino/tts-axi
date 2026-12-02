@@ -5,7 +5,8 @@
 //
 //   - Home (~/.tts-axi, or TTS_AXI_HOME): the Phonon runtime, the built
 //     helper, the model bundles and the render lock. Safe to delete; `tts-axi
-//     doctor --fix` rebuilds it.
+//     doctor --fix` rebuilds it, except cache/hosted, the paid clips of the
+//     hosted voice, which only a new paid render can recreate.
 //   - Library (~/Music/tts-axi, or TTS_AXI_LIBRARY): one folder per episode,
 //     plus index.html and feed.xml. This is what a person plays and deletes.
 //   - Settings (~/.config/tts-axi/config.toml): optional overrides.

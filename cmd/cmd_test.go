@@ -36,6 +36,7 @@ type env struct {
 	registry engine.Registry
 	qwen     engine.QwenSource
 	chrome   engine.ChromeSource
+	hosted   string // the hosted speech stand-in's address
 }
 
 func newEnv(t *testing.T) *env {
@@ -73,7 +74,7 @@ func (e *env) run(args ...string) result {
 	e.t.Helper()
 	var out, errOut bytes.Buffer
 	deps := Deps{Out: &out, Err: &errOut, In: strings.NewReader("Bom dia a todos."), Sampler: e.sampler,
-		Limits: testutil.FastLimits, HTTP: http.DefaultClient, Now: func() time.Time { return e.now }, Registry: e.registry, Qwen: e.qwen, Chrome: e.chrome}
+		Limits: testutil.FastLimits, HTTP: http.DefaultClient, Now: func() time.Time { return e.now }, Registry: e.registry, Qwen: e.qwen, Chrome: e.chrome, HostedBase: e.hosted}
 	code := Run(context.Background(), deps, args)
 	norm := func(s string) string { return strings.ReplaceAll(s, e.dir, "$TMP") }
 	return result{out: norm(out.String()), err: norm(errOut.String()), code: code}
