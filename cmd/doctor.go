@@ -259,7 +259,7 @@ func libraryStatus(a *App) (string, string, string) {
 func hostedStatus() (string, string, string) {
 	const name = "hosted voice"
 	if os.Getenv(hosted.KeyEnv) != "" {
-		return name, "ok", hosted.KeyEnv + " is set; deck --slidev --hosted sends text to OpenRouter only when you pass it"
+		return name, "ok", hosted.KeyEnv + " is set; deck --hosted sends text to OpenRouter only when you pass it"
 	}
-	return name, "ok", hosted.KeyEnv + " is not set; optional: only deck --slidev --hosted needs it, and the local voices never do"
+	return name, "ok", hosted.KeyEnv + " is not set; optional: only deck --hosted needs it, and the local voices never do"
 }

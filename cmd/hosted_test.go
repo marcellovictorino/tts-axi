@@ -222,12 +222,13 @@ func TestHostedDirectionsFollowTheModel(t *testing.T) {
 	}
 }
 
-// Intent (opt-in only): --hosted needs a Slidev deck, a voice and an
-// ElevenLabs model, and its companions need --hosted; a [hosted] voice and
+// Intent (opt-in only): --hosted needs a voice and an ElevenLabs model, and
+// --speed is refused with it (an empty --speed= too), and its companions need --hosted; a [hosted] voice and
 // cap in config.toml fill in what a run leaves out.
 func TestHostedFlagMistakes(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	e.run("deck", deck, "--hosted", turbo, "--voice", "george", "--speed", "0.2").fails(t, 2, "--speed does not apply to --hosted")
+	e.run("deck", deck, "--hosted", turbo, "--voice", "george", "--speed=").fails(t, 2, "--speed does not apply to --hosted")
 	e.run("deck", deck, "--slidev", "--hosted", turbo, "--voice", "george", "--speed", "0.2").fails(t, 2, "--speed does not apply to --hosted")
 	e.run("deck", deck, "--slidev", "--hosted", turbo).fails(t, 2, "needs a hosted voice")
 	e.run("deck", deck, "--slidev", "--hosted", "heygen/heygen-voice-1", "--voice", "nadine").fails(t, 2, "only for ElevenLabs")
@@ -555,12 +556,29 @@ func TestHostedPlainDeckKeepsOneClipPerSlide(t *testing.T) {
 		t.Fatalf("%d episodes", len(eps))
 	}
 	dir := filepath.Join(e.lib(), eps[0].ID)
-	for _, n := range []string{"slides/slide-01.mp3", "slides/slide-02.mp3", "deck.mp3"} {
-		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
-			t.Errorf("missing %s: %v", n, err)
+	// The stand-in's clip is as long as the text it was sent, so each slide's
+	// file must be as long as its own paragraphs: swapped or empty clips differ.
+	pad := 2 * clipPad.Seconds()
+	slide1 := testutil.SpeechLength("[softly] Time for bed, little one.").Seconds() + testutil.SpeechLength("[playful] Sweet dreams!").Seconds() + 2*pad
+	slide2 := testutil.SpeechLength("[cheerful] Good morning.").Seconds() + pad
+	for n, want := range map[string]float64{"slides/slide-01.mp3": slide1, "slides/slide-02.mp3": slide2} {
+		got, _ := probe(t, filepath.Join(dir, n))
+		if math.Abs(got-want) > 0.4 {
+			t.Errorf("%s lasts %.2f s, want about %.2f s", n, got, want)
 		}
 	}
-	tr, _ := os.ReadFile(filepath.Join(dir, "transcript.md"))
+	if _, err := os.Stat(filepath.Join(dir, "deck.mp3")); err != nil {
+		t.Error(err)
+	}
+	tr, err := os.ReadFile(filepath.Join(dir, "transcript.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"Time for bed, little one.", "Sweet dreams!", "Good morning."} {
+		if !strings.Contains(string(tr), w) {
+			t.Errorf("the transcript lacks %q:\n%s", w, tr)
+		}
+	}
 	for _, d := range []string{"softly", "playful", "cheerful"} {
 		if strings.Contains(string(tr), d) {
 			t.Errorf("the transcript shows the direction %q", d)
@@ -571,8 +589,7 @@ func TestHostedPlainDeckKeepsOneClipPerSlide(t *testing.T) {
 // Intent (the plan: plain decks reuse the same cap, estimate and cache, and
 // the local voice is the default): a plain deck's estimate needs no key and
 // speaks nothing, a render over --max-cost is refused before any payment, a
-// repeat render pays nothing, and without --hosted nothing leaves the Mac and
-// the local voice is not given a direction to say aloud.
+// repeat render pays nothing, and without --hosted nothing leaves the Mac.
 func TestHostedPlainDeckSharesTheCapAndCache(t *testing.T) {
 	e, srv, _ := hostedEnv(t)
 	deck := e.write("plain.md", plainDeck)
@@ -595,19 +612,30 @@ func TestHostedPlainDeckSharesTheCapAndCache(t *testing.T) {
 		t.Errorf("%d requests after a repeat render, want 3", n)
 	}
 
-	jobs := testutil.LogJobs(t)
 	e.run("deck", deck).ok(t)
 	if n := len(srv.Requests()); n != 3 {
 		t.Errorf("a local render reached the hosted service: %d requests", n)
 	}
+}
+
+// Intent (the review: --hosted extends the route only): a local plain deck
+// speaks bracketed text as written, so a literal [Appendix] is not dropped.
+func TestLocalPlainDeckKeepsBracketedText(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	jobs := testutil.LogJobs(t)
+	deck := e.write("literal.md", "# One\n\n<!-- See [Appendix] for more. -->\n")
+	e.run("deck", deck).ok(t)
 	var spoken []string
 	for _, j := range jobs() {
 		for _, it := range j.Items {
 			spoken = append(spoken, it.Text)
 		}
 	}
-	if got := strings.Join(spoken, "|"); got != "Time for bed, little one.|Sweet dreams!|Good morning." {
+	if got := strings.Join(spoken, "|"); got != "See [Appendix] for more." {
 		t.Errorf("the local voice was given %q", got)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d hosted requests", n)
 	}
 }
 

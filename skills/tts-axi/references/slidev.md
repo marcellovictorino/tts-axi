@@ -144,7 +144,7 @@ A direction is a short bracketed word before the words it colours: `[warm] Welco
 | Gemini, OpenAI and Fish (`google/...`, `openai/...`, `fish-audio/...`) | Removes them from the text and sends the slide's `delivery:` line as the model's instructions. | Write the style once as `delivery:` in the deck's first frontmatter, or in a slide's own frontmatter; see below. |
 | Any other model | Refused: tts-axi prepares text only for the families above. | Do not use it. |
 
-The accepted directions: `angry`, `calm`, `cheerful`, `chuckles`, `clears throat`, `confident`, `crying`, `curious`, `excited`, `exhales`, `gasps`, `gentle`, `happy`, `hesitant`, `laughs`, `laughs harder`, `laughing`, `mischievously`, `nervous`, `proud`, `sad`, `sarcastic`, `serious`, `shouts`, `sighs`, `snorts`, `starts laughing`, `surprised`, `thoughtful`, `warm`, `whispering`, `whispers`, `wheezing`. Any other bracketed word is refused before anything is paid for; the refusal lists them.
+The accepted directions: `angry`, `calm`, `cheerful`, `chuckles`, `clears throat`, `confident`, `crying`, `curious`, `excited`, `exhales`, `gasps`, `gentle`, `happy`, `hesitant`, `laughs`, `laughs harder`, `laughing`, `mischievously`, `nervous`, `playful`, `proud`, `sad`, `sarcastic`, `serious`, `shouts`, `sighs`, `snorts`, `softly`, `starts laughing`, `surprised`, `thoughtful`, `warm`, `whispering`, `whispers`, `wheezing`. Any other bracketed word is refused before anything is paid for; the refusal lists them.
 
 Use them sparingly, because a model that over-acts sounds worse than a plain read:
 
