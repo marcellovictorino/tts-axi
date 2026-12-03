@@ -164,3 +164,36 @@ func TestFrontmatterQuotedValueWithComment(t *testing.T) {
 		t.Errorf("theme %q title %q", d.Theme, d.Title)
 	}
 }
+
+// Intent (slice 2: a deck-level say-as list in the headmatter): say: reads as
+// an inline mapping or as indented lines, with quoted words and values, and
+// a bad entry is refused rather than silently ignored.
+func TestParseReadsTheSayList(t *testing.T) {
+	inline, err := Parse("---\ntitle: T\nsay: {Slidev: slide dev, \"tts-axi\": 'T T S axi', \"a, b\": \"a and b\"}\n---\n\n# One\n\n<!-- Hi. -->\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := Parse("---\ntitle: T\nsay:\n  Slidev: slide dev\n  # a comment\n  \"tts-axi\": T T S axi # trailing\n  \"a, b\": a and b\nlang: en\n---\n\n# One\n\n<!-- Hi. -->\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"Slidev": "slide dev", "tts-axi": "T T S axi", "a, b": "a and b"}
+	for name, d := range map[string]Deck{"inline": inline, "block": block} {
+		if len(d.Say) != len(want) {
+			t.Errorf("%s: say = %v", name, d.Say)
+		}
+		for k, v := range want {
+			if d.Say[k] != v {
+				t.Errorf("%s: say[%q] = %q, want %q", name, k, d.Say[k], v)
+			}
+		}
+	}
+	if block.Lang != "en" {
+		t.Errorf("a key after the say list was lost: lang = %q", block.Lang)
+	}
+	for _, bad := range []string{"say: slide dev", "say: {Slidev}", "say: {Slidev: }", "say:\n  Slidev"} {
+		if _, err := Parse("---\n" + bad + "\n---\n\n# One\n\n<!-- Hi. -->\n"); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

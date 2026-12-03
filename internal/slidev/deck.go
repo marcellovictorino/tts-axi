@@ -33,7 +33,10 @@ type Deck struct {
 	Lang       string // headmatter lang
 	Theme      string // headmatter theme
 	Transition string // headmatter transition
-	Slides     []Slide
+	// Say is the headmatter say: list, how to pronounce a word or name:
+	// Slidev: slide dev. It changes what is spoken, never what is shown.
+	Say    map[string]string
+	Slides []Slide
 
 	lines []string // the source, for Render
 }
@@ -118,6 +121,10 @@ func Parse(src string) (Deck, error) {
 	d.Title, d.Lang, d.Theme, d.Transition = head["title"], strings.ToLower(head["lang"]), head["theme"], head["transition"]
 	if d.Title == "" {
 		d.Title = d.Slides[0].Title
+	}
+	var err error
+	if d.Say, err = d.Slides[0].sayList(); err != nil {
+		return d, err
 	}
 	narrated := 0
 	for _, s := range d.Slides {
@@ -231,6 +238,108 @@ func (s Slide) frontmatter() map[string]string {
 		if m := keyRE.FindStringSubmatch(l); m != nil {
 			out[m[1]] = unquote(strings.TrimSpace(stripComment(m[2])))
 		}
+	}
+	return out
+}
+
+// sayList reads the headmatter's say: mapping, either inline
+// ({Slidev: slide dev}) or as indented "word: spoken" lines.
+func (s Slide) sayList() (map[string]string, error) {
+	if !s.front {
+		return nil, nil
+	}
+	say := map[string]string{}
+	in := false
+	add := func(k, v string) error {
+		k, v = unquote(strings.TrimSpace(k)), unquote(strings.TrimSpace(stripComment(v)))
+		if k == "" || v == "" {
+			return fmt.Errorf("say: each entry needs a word and how to say it, as in {Slidev: slide dev}")
+		}
+		say[k] = v
+		return nil
+	}
+	for _, l := range strings.Split(frontRE.FindStringSubmatch(s.raw)[1], "\n") {
+		if in && (strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t")) {
+			if strings.TrimSpace(l) == "" || strings.HasPrefix(strings.TrimSpace(l), "#") {
+				continue
+			}
+			k, v, ok := cutEntry(strings.TrimSpace(l))
+			if !ok {
+				return nil, fmt.Errorf("say: %q is not a \"word: how to say it\" line", strings.TrimSpace(l))
+			}
+			if err := add(k, v); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		m := keyRE.FindStringSubmatch(l)
+		in = m != nil && m[1] == "say"
+		if !in {
+			continue
+		}
+		v := strings.TrimSpace(stripComment(m[2]))
+		if v == "" {
+			continue
+		}
+		in = false
+		if !strings.HasPrefix(v, "{") || !strings.HasSuffix(v, "}") {
+			return nil, fmt.Errorf("say: takes a mapping such as {Slidev: slide dev, tts-axi: T T S axi}")
+		}
+		for _, pair := range splitPairs(v[1 : len(v)-1]) {
+			k, val, ok := cutEntry(pair)
+			if !ok {
+				return nil, fmt.Errorf("say: %q is not a \"word: how to say it\" entry", pair)
+			}
+			if err := add(k, val); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(say) == 0 {
+		return nil, nil
+	}
+	return say, nil
+}
+
+// cutEntry splits "word: spoken" at the first colon outside quotes, so a
+// quoted word may contain one.
+func cutEntry(s string) (k, v string, ok bool) {
+	var q byte
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case q != 0:
+			if c == q {
+				q = 0
+			}
+		case c == '"' || c == '\'':
+			q = c
+		case c == ':':
+			return s[:i], s[i+1:], true
+		}
+	}
+	return "", "", false
+}
+
+// splitPairs splits an inline mapping at commas outside quotes.
+func splitPairs(s string) []string {
+	var out []string
+	var q byte
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case q != 0:
+			if c == q {
+				q = 0
+			}
+		case c == '"' || c == '\'':
+			q = c
+		case c == ',':
+			out = append(out, strings.TrimSpace(s[start:i]))
+			start = i + 1
+		}
+	}
+	if rest := strings.TrimSpace(s[start:]); rest != "" {
+		out = append(out, rest)
 	}
 	return out
 }

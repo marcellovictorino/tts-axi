@@ -99,6 +99,17 @@ type line struct {
 	// acts on them; Text, which every local voice, caption and transcript
 	// uses, has them removed. Empty means no directions.
 	Sent string
+	// spoken is what a local voice says when it differs from Text: Text with
+	// the deck's say-as list applied. Empty means Text.
+	spoken string
+}
+
+// speech is the text a local voice says.
+func (l line) speech() string {
+	if l.spoken != "" {
+		return l.spoken
+	}
+	return l.Text
 }
 
 // spoken is the result of speaking a list of lines.
@@ -137,7 +148,7 @@ func speakLines(ctx context.Context, a *App, stage string, lines []line, speed f
 			order = append(order, key)
 		}
 		res.wavs[i] = filepath.Join(stage, fmt.Sprintf("line-%04d.wav", i+1))
-		j.Items = append(j.Items, engine.Item{Text: l.Text, Voice: l.Voice.Name, Out: res.wavs[i], RefAudio: l.Voice.Ref, RefText: l.Voice.RefText})
+		j.Items = append(j.Items, engine.Item{Text: l.speech(), Voice: l.Voice.Name, Out: res.wavs[i], RefAudio: l.Voice.Ref, RefText: l.Voice.RefText})
 	}
 	e := a.engine()
 	for _, key := range order {
