@@ -77,7 +77,9 @@ instead of the local voice, for example
 the notes' text is sent to OpenRouter, using the key in OPENROUTER_API_KEY,
 and nothing falls back to it. Delivery directions in the notes, such as
 [warm], are sent to models that act on them (Eleven v3 and v4) and removed
-for the rest, for the local voice, and from captions. --estimate prints the
+for the rest and from captions. A local plain deck speaks its notes as
+written, brackets included; a Slidev deck's local voice does not say them.
+[click] markers, say: and delivery: are Slidev only. --estimate prints the
 characters, saved clips and cost without speaking; a render whose cost is
 over --max-cost (default 1 dollar) is refused before anything is paid for.
 Each clip is saved by model, voice, language and text, so a repeat render
