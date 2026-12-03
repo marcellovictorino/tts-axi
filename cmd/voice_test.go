@@ -20,11 +20,12 @@ const words = "It is not Shakespeare.\nWhen to say \"yes\", when to say \"no\".\
 
 // clip makes a 48 kHz stereo recording, so adding it proves the conversion
 // to the 24 kHz mono reference. It is a synthetic tone: no test ships anyone's
-// real voice.
+// real voice. A test may call it twice, so -y lets ffmpeg replace the earlier
+// file: without it ffmpeg asks to overwrite, reads no answer and exits 239.
 func (e *env) clip() string {
 	e.t.Helper()
 	p := filepath.Join(e.dir, "clip.wav")
-	out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=2:sample_rate=48000", "-ac", "2", p).CombinedOutput()
+	out, err := exec.Command("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=2:sample_rate=48000", "-ac", "2", p).CombinedOutput()
 	if err != nil {
 		e.t.Fatalf("ffmpeg: %v\n%s", err, out)
 	}
