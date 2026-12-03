@@ -58,8 +58,8 @@ func init() {
 	for _, d := range []string{
 		"angry", "calm", "cheerful", "chuckles", "clears throat", "confident", "crying", "curious",
 		"excited", "exhales", "gasps", "gentle", "happy", "hesitant", "laughs", "laughs harder",
-		"laughing", "mischievously", "nervous", "proud", "sad", "sarcastic", "serious", "shouts",
-		"sighs", "snorts", "starts laughing", "surprised", "thoughtful", "warm", "whispering",
+		"laughing", "mischievously", "nervous", "playful", "proud", "sad", "sarcastic", "serious", "shouts",
+		"sighs", "snorts", "softly", "starts laughing", "surprised", "thoughtful", "warm", "whispering",
 		"whispers", "wheezing",
 	} {
 		known[d] = true

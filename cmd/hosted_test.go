@@ -227,7 +227,8 @@ func TestHostedDirectionsFollowTheModel(t *testing.T) {
 // cap in config.toml fill in what a run leaves out.
 func TestHostedFlagMistakes(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
-	e.run("deck", deck, "--hosted", turbo, "--voice", "george").fails(t, 2, "applies to --slidev")
+	e.run("deck", deck, "--hosted", turbo, "--voice", "george", "--speed", "0.2").fails(t, 2, "--speed does not apply to --hosted")
+	e.run("deck", deck, "--slidev", "--hosted", turbo, "--voice", "george", "--speed", "0.2").fails(t, 2, "--speed does not apply to --hosted")
 	e.run("deck", deck, "--slidev", "--hosted", turbo).fails(t, 2, "needs a hosted voice")
 	e.run("deck", deck, "--slidev", "--hosted", "heygen/heygen-voice-1", "--voice", "nadine").fails(t, 2, "only for ElevenLabs")
 	e.run("deck", deck, "--slidev", "--estimate").fails(t, 2, "apply to --hosted")
@@ -515,5 +516,110 @@ func TestSayAsAppliesToBothVoicesButNotCaptions(t *testing.T) {
 	}
 	if !strings.Contains(string(tr), "Welcome to Slidev.") || strings.Contains(string(tr), "slide dev") {
 		t.Errorf("the transcript does not keep the written words:\n%s", tr)
+	}
+}
+
+// plainDeck is a two-slide plain deck for the game's build: slide one's notes
+// have two paragraphs and a direction, slide two has a different direction.
+const plainDeck = "# One\n\n<!-- [softly] Time for bed, little one.\n\n[playful] Sweet dreams! -->\n\n---\n\n# Two\n\n<!-- [cheerful] Good morning. -->\n"
+
+// Intent (the captain's ask: use ElevenLabs for the game's cheerful lines,
+// which tools/build_voice.py builds as plain decks and reads from
+// slides/slide-N.mp3): a plain deck accepts --hosted, speaks every paragraph
+// as a paid request with its direction, keeps one clip per slide, runs no
+// local helper and never prints the key.
+func TestHostedPlainDeckKeepsOneClipPerSlide(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	jobs := testutil.LogJobs(t)
+	deck := e.write("plain.md", plainDeck)
+	r := e.run("deck", deck, "--hosted", turbo, "--voice", "lily").ok(t)
+	if !strings.Contains(r.out, "engine: hosted") || strings.Contains(r.out+r.err, "sk-or-test-key-123") {
+		t.Errorf("result:\n%s%s", r.out, r.err)
+	}
+	if n := len(jobs()); n != 0 {
+		t.Errorf("%d local helper jobs ran for a hosted render", n)
+	}
+	var got []string
+	for _, q := range srv.Requests() {
+		if q.Body["voice"] != "lily" || q.Body["model"] != turbo {
+			t.Errorf("request %+v", q)
+		}
+		got = append(got, q.Text())
+	}
+	want := "[softly] Time for bed, little one.|[playful] Sweet dreams!|[cheerful] Good morning."
+	if strings.Join(got, "|") != want {
+		t.Errorf("requests %q, want %q", got, want)
+	}
+	eps := e.episodes()
+	if len(eps) != 1 {
+		t.Fatalf("%d episodes", len(eps))
+	}
+	dir := filepath.Join(e.lib(), eps[0].ID)
+	for _, n := range []string{"slides/slide-01.mp3", "slides/slide-02.mp3", "deck.mp3"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("missing %s: %v", n, err)
+		}
+	}
+	tr, _ := os.ReadFile(filepath.Join(dir, "transcript.md"))
+	for _, d := range []string{"softly", "playful", "cheerful"} {
+		if strings.Contains(string(tr), d) {
+			t.Errorf("the transcript shows the direction %q", d)
+		}
+	}
+}
+
+// Intent (the plan: plain decks reuse the same cap, estimate and cache, and
+// the local voice is the default): a plain deck's estimate needs no key and
+// speaks nothing, a render over --max-cost is refused before any payment, a
+// repeat render pays nothing, and without --hosted nothing leaves the Mac and
+// the local voice is not given a direction to say aloud.
+func TestHostedPlainDeckSharesTheCapAndCache(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	deck := e.write("plain.md", plainDeck)
+	t.Setenv("OPENROUTER_API_KEY", "")
+	// 34 + 23 + 24 characters at $40 per million.
+	r := e.run("deck", deck, "--hosted", turbo, "--voice", "lily", "--estimate").ok(t)
+	for _, w := range []string{"characters: 81", "clips: 3", "cached: 0", "cost_usd: \"0.0032\"", "within_cap: true"} {
+		if !strings.Contains(r.out, w) {
+			t.Errorf("estimate lacks %q:\n%s", w, r.out)
+		}
+	}
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-key-123")
+	e.run("deck", deck, "--hosted", turbo, "--voice", "lily", "--max-cost", "0.001").fails(t, 1, "over the --max-cost")
+	if len(srv.Requests()) != 0 || len(e.episodes()) != 0 {
+		t.Error("a refused render paid for or wrote something")
+	}
+	e.run("deck", deck, "--hosted", turbo, "--voice", "lily").ok(t)
+	e.run("deck", deck, "--hosted", turbo, "--voice", "lily").ok(t)
+	if n := len(srv.Requests()); n != 3 {
+		t.Errorf("%d requests after a repeat render, want 3", n)
+	}
+
+	jobs := testutil.LogJobs(t)
+	e.run("deck", deck).ok(t)
+	if n := len(srv.Requests()); n != 3 {
+		t.Errorf("a local render reached the hosted service: %d requests", n)
+	}
+	var spoken []string
+	for _, j := range jobs() {
+		for _, it := range j.Items {
+			spoken = append(spoken, it.Text)
+		}
+	}
+	if got := strings.Join(spoken, "|"); got != "Time for bed, little one.|Sweet dreams!|Good morning." {
+		t.Errorf("the local voice was given %q", got)
+	}
+}
+
+// Intent (the game's bedtime and kid tags): softly and playful are accepted
+// directions, and a typo beside them is still refused before any spend.
+func TestHostedPlainDeckRefusesAnUnknownDirectionBeforeSpend(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	deck := e.write("typo.md", strings.Replace(plainDeck, "[playful]", "[playfull]", 1))
+	e.run("deck", deck, "--hosted", turbo, "--voice", "lily").fails(t, 2, "[playfull] is not a direction")
+	alone := e.write("alone.md", "# One\n\n<!-- Hello.\n\n[sparkly] -->\n")
+	e.run("deck", alone, "--hosted", turbo, "--voice", "lily").fails(t, 2, "[sparkly] is not a direction")
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests for an unknown direction", n)
 	}
 }
