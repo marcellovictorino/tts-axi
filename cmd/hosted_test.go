@@ -1,0 +1,483 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/marcellovictorino/tts-axi/internal/engine"
+	"github.com/marcellovictorino/tts-axi/internal/hosted"
+	"github.com/marcellovictorino/tts-axi/internal/output"
+	"github.com/marcellovictorino/tts-axi/internal/script"
+	"github.com/marcellovictorino/tts-axi/internal/testutil"
+)
+
+// directedDeck is a two-slide Slidev deck whose first slide's notes carry
+// delivery directions, one click and a [pause]: four spoken clips.
+const directedDeck = "# One\n\n<!-- [warm] Welcome to the talk. [click] [proud] Twenty two of twenty two. [pause 0.5s] [curious] Really? -->\n\n---\n\n# Two\n\n<!-- Second slide. -->\n"
+
+const turbo = "elevenlabs/eleven-v4-turbo"
+
+// hostedEnv points the hosted route at the stand-in server with a key that
+// must never appear in an output.
+func hostedEnv(t *testing.T) (*env, *testutil.OpenRouter, string) {
+	t.Helper()
+	e := newEnv(t)
+	srv := testutil.StartOpenRouter(t)
+	e.hosted = srv.URL
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-key-123")
+	return e, srv, e.write("talk.md", directedDeck)
+}
+
+func (e *env) narration() string { return filepath.Join(e.dir, "talk-narration") }
+
+func (e *env) hostedRun(deck string, extra ...string) result {
+	args := append([]string{"deck", deck, "--slidev", "--hosted", turbo, "--voice", "george"}, extra...)
+	return e.run(args...)
+}
+
+// Intent (the captain's ask: a flag that uses a hosted model, local the
+// default): deck --hosted speaks each click step as its own paid request,
+// sends the directions to a model that acts on them, and re-times the
+// clicks from the hosted clips' real lengths. Captions and the transcript
+// never show a direction.
+func TestHostedDeckSpeaksEachStepAndRetimesFromTheClips(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	jobs := testutil.LogJobs(t)
+	r := e.hostedRun(deck).ok(t)
+	if !strings.Contains(r.out, "engine: hosted") || !strings.Contains(r.out, "model: "+turbo) {
+		t.Errorf("the result does not name the hosted route:\n%s", r.out)
+	}
+	if n := len(jobs()); n != 0 {
+		t.Errorf("%d local helper jobs ran for a hosted render", n)
+	}
+	reqs := srv.Requests()
+	want := []string{"[warm] Welcome to the talk.", "[proud] Twenty two of twenty two.", "[curious] Really?", "Second slide."}
+	if len(reqs) != len(want) {
+		t.Fatalf("%d speech requests, want %d", len(reqs), len(want))
+	}
+	for i, w := range want {
+		q := reqs[i]
+		opts, _ := q.Body["provider"].(map[string]any)["options"].(map[string]any)["elevenlabs"].(map[string]any)
+		if q.Text() != w || q.Body["model"] != turbo || q.Body["voice"] != "george" || q.Body["response_format"] != "mp3" ||
+			opts["language_code"] != "en" || q.Auth != "Bearer sk-or-test-key-123" {
+			t.Errorf("request %d: %+v", i+1, q)
+		}
+	}
+	if strings.Contains(r.out+r.err, "sk-or-test-key-123") {
+		t.Error("the key reached an output")
+	}
+
+	// The click fires clickLead after the first clip ends. The stand-in's
+	// clip is as long as the text it was sent, so a timeline built from the
+	// stripped text (20 characters, not 27) would be 0.28 s shorter.
+	src, _ := os.ReadFile(filepath.Join(e.narration(), "slidev", "slides.md"))
+	_, cues := readCues(t, string(src), 0)
+	first := testutil.SpeechLength(want[0]).Seconds() + 2*clipPad.Seconds()
+	if len(cues) != 1 || math.Abs(cues[0]-(first+clickLead.Seconds())) > 0.12 {
+		t.Errorf("click cues %v, want one near %.2f s", cues, first+clickLead.Seconds())
+	}
+	tr, _ := os.ReadFile(filepath.Join(e.narration(), "transcript.md"))
+	for _, d := range []string{"warm", "proud", "curious"} {
+		if strings.Contains(string(tr), d) {
+			t.Errorf("the transcript shows the direction %q:\n%s", d, tr)
+		}
+	}
+}
+
+// Intent (the plan: the local voice stays the default, and Phonon would say
+// a bracketed word aloud): without --hosted nothing is sent anywhere and the
+// local voice receives the notes with the directions removed.
+func TestLocalVoiceNeverSpeaksDirectionsAndSendsNothing(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	jobs := testutil.LogJobs(t)
+	e.run("deck", deck, "--slidev").ok(t)
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests reached the hosted service without --hosted", n)
+	}
+	var spoken []string
+	for _, j := range jobs() {
+		for _, it := range j.Items {
+			spoken = append(spoken, it.Text)
+		}
+	}
+	if got := strings.Join(spoken, "|"); got != "Welcome to the talk.|Twenty two of twenty two.|Really?|Second slide." {
+		t.Errorf("the local voice was given %q", got)
+	}
+}
+
+// Intent (cost estimate and cap): --estimate prints characters, saved clips
+// and cost, needs no key and speaks nothing; a render over --max-cost is
+// refused before a single paid request.
+func TestHostedEstimateAndCostCap(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	t.Setenv("OPENROUTER_API_KEY", "")
+	r := e.hostedRun(deck, "--estimate").ok(t)
+	// 27 + 33 + 17 + 13 characters at $40 per million.
+	for _, w := range []string{"characters: 90", "clips: 4", "cached: 0", "cost_usd: \"0.0036\"", "within_cap: true"} {
+		if !strings.Contains(r.out, w) {
+			t.Errorf("estimate lacks %q:\n%s", w, r.out)
+		}
+	}
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-key-123")
+	e.hostedRun(deck, "--max-cost", "0.001").fails(t, 1, "over the --max-cost")
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d paid requests before the cap refused the render", n)
+	}
+	if _, err := os.Stat(e.narration()); err == nil {
+		t.Error("a refused render wrote the narration")
+	}
+	e.hostedRun(deck, "--max-cost", "0.01").ok(t)
+}
+
+// Intent (cache and retakes: edit one slide, pay only for what changed): a
+// clip is saved by model, voice, language and text.
+func TestHostedClipsAreSavedByWhatMadeThem(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	e.hostedRun(deck).ok(t)
+	e.hostedRun(deck).ok(t)
+	if n := len(srv.Requests()); n != 4 {
+		t.Fatalf("%d requests after a repeat render, want 4", n)
+	}
+	r := e.hostedRun(deck, "--estimate").ok(t)
+	if !strings.Contains(r.out, "cached: 4") || !strings.Contains(r.out, "cost_usd: \"0.0000\"") {
+		t.Errorf("estimate after a render:\n%s", r.out)
+	}
+	e.write("talk.md", strings.Replace(directedDeck, "Second slide.", "Another slide.", 1))
+	e.hostedRun(deck).ok(t)
+	reqs := srv.Requests()
+	if len(reqs) != 5 || reqs[4].Text() != "Another slide." {
+		t.Errorf("an edit to one step sent %d requests in all", len(reqs))
+	}
+	e.run("deck", deck, "--slidev", "--hosted", turbo, "--voice", "liam").ok(t)
+	if n := len(srv.Requests()); n != 9 {
+		t.Errorf("a new voice sent %d requests in all, want 9: it must not reuse another voice's clips", n)
+	}
+}
+
+// Intent (failure mid-deck: nothing written, paid clips kept): a refusal
+// after two clips writes no narration, keeps the two paid clips, and the
+// retry pays only for the other two. The failure output holds no key.
+func TestHostedFailureMidDeckKeepsPaidClips(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	srv.SetFailAt(3)
+	r := e.hostedRun(deck).fails(t, 1, "answered 429")
+	// The stand-in's 429 body echoes the key; no provider text may be printed.
+	if strings.Contains(r.out+r.err, "sk-or-test-key-123") || strings.Contains(r.out+r.err, "rate limited") {
+		t.Errorf("provider text reached an error:\n%s%s", r.out, r.err)
+	}
+	if _, err := os.Stat(e.narration()); err == nil {
+		t.Error("a failed render wrote the narration")
+	}
+	if len(e.episodes()) != 0 {
+		t.Error("a failed render reached the library")
+	}
+	saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*.mp3"))
+	if len(saved) != 2 {
+		t.Errorf("%d clips saved after the failure, want the 2 that were paid for", len(saved))
+	}
+	e.hostedRun(deck).ok(t)
+	if n := len(srv.Requests()); n != 5 {
+		t.Errorf("%d requests in all, want 3 then 2", n)
+	}
+}
+
+// Intent (key handling): the key comes from OPENROUTER_API_KEY; without it
+// a render fails before any request, with a help line, and doctor reports
+// presence without the value.
+func TestHostedNeedsTheKeyAndDoctorNeverPrintsIt(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	t.Setenv("OPENROUTER_API_KEY", "")
+	e.hostedRun(deck).fails(t, 1, "OPENROUTER_API_KEY")
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests without a key", n)
+	}
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-test-key-123")
+	r := e.run("doctor")
+	if !strings.Contains(r.out, "OPENROUTER_API_KEY is set") || strings.Contains(r.out+r.err, "sk-or-test-key-123") {
+		t.Errorf("doctor:\n%s", r.out)
+	}
+}
+
+// Intent (direction handling per model): a model with tags gets the
+// directions it knows and refuses others before any spend; a model without
+// tags gets plain text.
+func TestHostedDirectionsFollowTheModel(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	bad := e.write("bad.md", strings.Replace(directedDeck, "[warm]", "[sparkly]", 1))
+	e.hostedRun(bad).fails(t, 2, "[sparkly] is not a direction")
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests for an unknown direction", n)
+	}
+	e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-flash-v2.5", "--voice", "george").ok(t)
+	for _, q := range srv.Requests() {
+		if strings.Contains(q.Text(), "[") {
+			t.Errorf("a model without tags was sent %q", q.Text())
+		}
+	}
+}
+
+// Intent (opt-in only): --hosted needs a Slidev deck, a voice and an
+// ElevenLabs model, and its companions need --hosted; a [hosted] voice and
+// cap in config.toml fill in what a run leaves out.
+func TestHostedFlagMistakes(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	e.run("deck", deck, "--hosted", turbo, "--voice", "george").fails(t, 2, "applies to --slidev")
+	e.run("deck", deck, "--slidev", "--hosted", turbo).fails(t, 2, "needs a hosted voice")
+	e.run("deck", deck, "--slidev", "--hosted", "openai/gpt-4o-mini-tts", "--voice", "alloy").fails(t, 2, "only for ElevenLabs")
+	e.run("deck", deck, "--slidev", "--estimate").fails(t, 2, "apply to --hosted")
+	e.run("deck", deck, "--slidev", "--max-cost", "2").fails(t, 2, "apply to --hosted")
+	e.run("deck", deck, "--slidev", "--hosted", turbo, "--voice", "george", "--max-cost", "0").fails(t, 2, "more than 0 dollars")
+	cfg := filepath.Join(e.dir, "config", "tts-axi", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("[hosted]\nvoice = \"alice\"\nmax_cost = 0.001\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := e.run("deck", deck, "--slidev", "--hosted", turbo, "--estimate").ok(t)
+	if !strings.Contains(r.out, "voice: alice") || !strings.Contains(r.out, "within_cap: false") {
+		t.Errorf("config defaults not applied:\n%s", r.out)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests from mistakes and estimates", n)
+	}
+}
+
+// Intent (review: the key and the notes go only to OpenRouter): a redirect
+// from the service is not followed, so neither the key nor the notes reach
+// another address.
+func TestHostedDoesNotFollowRedirects(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	elsewhere := testutil.StartOpenRouter(t)
+	srv.SetRedirect(elsewhere.URL + "/audio/speech")
+	e.hostedRun(deck).fails(t, 1, "answered 307")
+	if n := len(elsewhere.Requests()); n != 0 {
+		t.Errorf("%d requests followed a redirect, carrying the key and the notes", n)
+	}
+	// A malformed Location makes Go's client fail with the header's text in
+	// its error; provider text must not reach the output.
+	srv.SetRedirect("http://sk-or-leaky-host:bad port/x")
+	r := e.hostedRun(deck).fails(t, 1, "could not reach OpenRouter")
+	if strings.Contains(r.out+r.err, "leaky-host") {
+		t.Errorf("a redirect's text reached the output:\n%s%s", r.out, r.err)
+	}
+}
+
+// Intent (valid spending limits, the approved cap): a price that is not a
+// finite number, or a model with none, refuses the render before any request.
+func TestHostedRefusesAnUnusablePrice(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-nan-price", "--voice", "george").fails(t, 1, "no usable price")
+	e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-unlisted", "--voice", "george").fails(t, 1, "lists no speech model")
+	for _, cap := range []string{"NaN", "Inf"} {
+		e.hostedRun(deck, "--max-cost", cap).fails(t, 2, "--max-cost")
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests with an unusable price or cap", n)
+	}
+}
+
+// Intent (the cap holds when a saved clip goes between the estimate and the
+// render): clip B is saved when the command estimates, so the estimate is
+// $0.0006 for clip A against a $0.001 cap. B is deleted while the render
+// waits for its lock. The render recounts under the lock, finds the deck is
+// now $0.0012, and refuses before paying for A. Reusing the first estimate
+// would pay for A and refuse only at B.
+func TestHostedRenderRecountsMissingClipsUnderItsLock(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	a := &App{deps: Deps{}}
+	var out, errOut strings.Builder
+	a.printer, _ = output.NewPrinter(&out, &errOut, "toon", false)
+	cache := hosted.Cache{Dir: filepath.Join(e.dir, "cache")}
+	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.001,
+		client: hosted.Client{Base: srv.URL}, cache: cache}
+	lines := []line{
+		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
+		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
+	}
+	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent)
+	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
+		t.Fatal(err)
+	}
+	est, err := h.estimate(context.Background(), lines)
+	if err != nil || est.Cached != 1 || est.Cost > h.MaxCost {
+		t.Fatalf("the first estimate should fit the cap with one clip saved: %+v, %v", est, err)
+	}
+	if err := os.Remove(filepath.Join(cache.Dir, keyB+".mp3")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
+		t.Errorf("speakHosted: %v", err)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests were paid for before the deck was found over the cap", n)
+	}
+}
+
+// Intent (the review: a reply is checked before it is trusted): a reply that
+// is not an mp3 is refused and never saved as a clip.
+func TestHostedRefusesAReplyThatIsNotAnMP3(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	for _, reply := range [][]byte{testutil.SpeechWAV("Welcome to the talk."), []byte("<html>not audio</html>")} {
+		srv.SetReply(reply)
+		e.hostedRun(deck).fails(t, 1, "not a usable mp3")
+	}
+	if saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*")); len(saved) != 0 {
+		t.Errorf("a bad reply was saved: %v", saved)
+	}
+}
+
+// Intent (the review: a direction typo is refused before spend, whichever
+// model and wherever it sits): a step that holds only a direction, and an
+// accented one, are checked too, for a model that removes directions as well.
+func TestHostedChecksEveryDirection(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	for name, notes := range map[string]string{
+		"alone":    "One. [click] [sparkly] [click] Three.",
+		"accented": "One. [chaleureux] Two.",
+	} {
+		deck := e.write(name+".md", "# One\n\n<!-- "+notes+" -->\n")
+		e.run("deck", deck, "--slidev", "--hosted", "elevenlabs/eleven-flash-v2.5", "--voice", "george").fails(t, 2, "is not a direction")
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests for unknown directions", n)
+	}
+}
+
+// Intent (the review: hosted video shows no direction): the published
+// captions and transcript carry the spoken words without the directions.
+func TestHostedVideoCaptionsHaveNoDirections(t *testing.T) {
+	e, _, deck := hostedEnv(t)
+	testutil.SetNodeVersion(t, engine.SlidevNode)
+	testutil.InstallSlidev(t, filepath.Join(e.dir, "tts"))
+	e.run("deck", deck, "--video", "--hosted", turbo, "--voice", "george").ok(t)
+	srt, err := os.ReadFile(filepath.Join(e.narration(), "captions.srt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := os.ReadFile(filepath.Join(e.narration(), "transcript.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"captions.srt": srt, "transcript.md": tr} {
+		if !strings.Contains(string(b), "Welcome to the talk.") {
+			t.Errorf("%s lacks the words:\n%s", name, b)
+		}
+		for _, d := range []string{"warm", "proud", "curious"} {
+			if strings.Contains(string(b), d) {
+				t.Errorf("%s shows the direction %q", name, d)
+			}
+		}
+	}
+}
+
+// Intent (the cap holds when a saved clip goes during the render): clip B is
+// saved when the render prices the deck, so $0.0006 for clip A fits a $0.0007
+// cap. B is deleted while A is being paid for; B would now cost $0.0006 more,
+// so the per-request check stops it after the one request.
+func TestHostedCapHoldsForAClipLostMidRender(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	a := &App{deps: Deps{}}
+	var out, errOut strings.Builder
+	a.printer, _ = output.NewPrinter(&out, &errOut, "toon", false)
+	cache := hosted.Cache{Dir: filepath.Join(e.dir, "cache")}
+	h := &hostedRun{Model: turbo, Voice: "george", Lang: "en", MaxCost: 0.0007,
+		client: hosted.Client{Base: srv.URL}, cache: cache}
+	lines := []line{
+		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
+		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
+	}
+	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent)
+	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
+		t.Fatal(err)
+	}
+	srv.SetOnSpeech(func() { _ = os.Remove(filepath.Join(cache.Dir, keyB+".mp3")) })
+	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
+		t.Errorf("speakHosted: %v", err)
+	}
+	if n := len(srv.Requests()); n != 1 {
+		t.Errorf("%d requests, want only clip A", n)
+	}
+}
+
+// mustMP3 makes an mp3 of a text the way the stand-in does.
+func mustMP3(t *testing.T, text string) []byte {
+	t.Helper()
+	cmd := exec.Command("ffmpeg", "-v", "error", "-f", "wav", "-i", "-", "-f", "mp3", "-")
+	cmd.Stdin = bytes.NewReader(testutil.SpeechWAV(text))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Intent (review: provider text never reaches the output): a reply whose body
+// cannot be read, here a chunked body with a malformed trailer that carries a
+// marker, is reported with a local message only.
+func TestHostedUnreadableReplyShowsNoProviderText(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	srv.SetRawReply("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nsk-or-leaky-trailer\r\n\r\n")
+	r := e.hostedRun(deck).fails(t, 1, "could not read OpenRouter's answer")
+	if strings.Contains(r.out+r.err, "leaky-trailer") {
+		t.Errorf("provider text reached the output:\n%s%s", r.out, r.err)
+	}
+}
+
+// Intent (review: one price lookup per render): a render reads the model list
+// once, so a second fetch cannot add a failure point or mistake a changed
+// quote for a lost clip.
+func TestHostedRenderReadsThePriceOnce(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	e.hostedRun(deck).ok(t)
+	if n := srv.ModelRequests(); n != 1 {
+		t.Errorf("%d model-list requests for one render, want 1", n)
+	}
+}
+
+// Intent (the approved plan: the stand-in serves one real recorded ElevenLabs
+// clip): the mp3 in testdata is a real Eleven v4 Turbo reply through
+// OpenRouter (3.36 s, 44.1 kHz mono, an ID3 tag, a Lavf encoder tag), unlike
+// the clips ffmpeg makes for the other tests. The render accepts it, caches
+// the reply as sent, and times the click from its measured length.
+func TestHostedRenderAcceptsARecordedElevenLabsReply(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	clip, err := os.ReadFile(filepath.Join("testdata", "elevenlabs-v4-turbo-recorded.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SetReply(clip)
+	deck := e.write("recorded.md", "# One\n\n<!-- Hello, this is a short test of the hosted voice. [click] Second. -->\n")
+	e.hostedRun(deck).ok(t)
+
+	saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*.mp3"))
+	if len(saved) != 2 {
+		t.Fatalf("%d cached clips, want 2: %v", len(saved), saved)
+	}
+	found := false
+	for _, p := range saved {
+		if b, _ := os.ReadFile(p); string(b) == string(clip) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the recorded reply was not cached as sent")
+	}
+
+	src, _ := os.ReadFile(filepath.Join(e.dir, "recorded-narration", "slidev", "slides.md"))
+	_, cues := readCues(t, string(src), 0)
+	// The fixture's first and last samples at or above the trim threshold
+	// (500 of 32767), measured by a separate decode at 24 kHz, leave 3.188 s
+	// once 60 ms of padding is kept; the click fires clickLead after that.
+	const trimmed = 3.188
+	want := trimmed + clickLead.Seconds()
+	if len(cues) != 1 || math.Abs(cues[0]-want) > 0.02 {
+		t.Errorf("click cues %v, want one near %.3f s (the trimmed %.3f s plus the click lead)", cues, want, trimmed)
+	}
+}

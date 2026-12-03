@@ -13,6 +13,7 @@ import (
 
 	"github.com/marcellovictorino/tts-axi/internal/engine"
 	"github.com/marcellovictorino/tts-axi/internal/guard"
+	"github.com/marcellovictorino/tts-axi/internal/hosted"
 	"github.com/marcellovictorino/tts-axi/internal/output"
 )
 
@@ -145,6 +146,7 @@ Running it again is a no-op.`,
 			add(multilingualStatus(e))
 			add(qwenStatus(a, e))
 			add(slidevStatus(e))
+			add(hostedStatus())
 			add(memoryStatus(a))
 			add(libraryStatus(a))
 			missing := missingSkillDirs()
@@ -250,4 +252,14 @@ func libraryStatus(a *App) (string, string, string) {
 		return "library", "ok", dir
 	}
 	return "library", "ok", dir + " (created on the first render)"
+}
+
+// hostedStatus says whether the key for deck --hosted is set. It never
+// reads the key's value into the output.
+func hostedStatus() (string, string, string) {
+	const name = "hosted voice"
+	if os.Getenv(hosted.KeyEnv) != "" {
+		return name, "ok", hosted.KeyEnv + " is set; deck --slidev --hosted sends text to OpenRouter only when you pass it"
+	}
+	return name, "ok", hosted.KeyEnv + " is not set; optional: only deck --slidev --hosted needs it, and the local voices never do"
 }

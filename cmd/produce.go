@@ -95,6 +95,10 @@ type line struct {
 	script.Segment
 	Voice voices.Voice
 	cue   bool // a Slidev click starts here (a pause line)
+	// Sent is the text with its delivery directions, for a hosted voice that
+	// acts on them; Text, which every local voice, caption and transcript
+	// uses, has them removed. Empty means no directions.
+	Sent string
 }
 
 // spoken is the result of speaking a list of lines.
@@ -102,11 +106,17 @@ type spoken struct {
 	wavs     []string        // per line; "" for pauses
 	lengths  []time.Duration // per line, pauses included
 	outcomes map[string]engine.Outcome
+	// hostedModel names the paid model when the hosted route spoke.
+	hostedModel string
 }
 
 // speakLines groups the lines by language, speaks each group with one helper
 // run, and returns a WAV per line. Pauses become silence files.
-func speakLines(ctx context.Context, a *App, stage string, lines []line, speed float64, forceCPU bool) (spoken, error) {
+func speakLines(ctx context.Context, a *App, stage string, lines []line, speed float64, forceCPU bool, h *hostedRun) (spoken, error) {
+	if h != nil {
+		// The hosted route runs nothing locally, so it needs no guard.Run.
+		return speakHosted(ctx, a, stage, lines, h)
+	}
 	res := spoken{wavs: make([]string, len(lines)), lengths: make([]time.Duration, len(lines)), outcomes: map[string]engine.Outcome{}}
 	jobs := map[string]*engine.Job{}
 	var order []string
@@ -277,7 +287,11 @@ func summary(lines []line, sp spoken) (engines, models, voiceNames, langs []stri
 	seenM := map[string]bool{}
 	for _, o := range sp.outcomes {
 		engines = append(engines, string(o.Route))
-		if m := o.Route.Model(); !seenM[m] {
+		m := o.Route.Model()
+		if o.Route == engine.Hosted {
+			m = sp.hostedModel
+		}
+		if !seenM[m] {
 			seenM[m] = true
 			models = append(models, m)
 		}

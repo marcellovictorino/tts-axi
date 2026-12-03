@@ -95,6 +95,18 @@ Here is how it works.
 
 tts-axi speaks each step as its own clip and writes the click times (`start`, `cues`, `clicks`) into each slide's frontmatter in a copy of the deck, in the narration folder's `slidev/`, with a narration player (`p` plays it), a laser pointer, a counter, CSS marks and a scripted terminal. The source deck is never changed, and the narration is not added to the library: it belongs with the deck, in `<name>-narration/` beside it (or `--out`), which a later run replaces. `--video` plays that copy in a hidden Chrome for Testing and writes `deck.mp4` (H.264, chapter marks), `chapters.txt` for a YouTube description and `captions.srt`.
 
+### A hosted voice
+
+The local voice is the default and the free draft. For a more expressive polished version, `--hosted` speaks the same deck through [OpenRouter](https://openrouter.ai)'s speech endpoint:
+
+```bash
+export OPENROUTER_API_KEY=...   # read from the environment, never printed or stored
+tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george --estimate
+tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george --max-cost 1
+```
+
+This sends the notes' text to OpenRouter and costs money, so it happens only when you pass `--hosted`; nothing falls back to it. `--estimate` prints the characters, the clips already saved and the cost (OpenRouter's live price) and speaks nothing; a render over `--max-cost` (default 1 dollar) is refused before anything is paid for. Each clip is saved in `~/.tts-axi/cache/hosted` by model, voice, language and text, so a repeat render, a retry after a failure or an edit to one step pays only for what changed. Click times come from the hosted clips' real lengths. A bracketed delivery direction in the notes, such as `[warm]`, is sent to Eleven v3 and v4 models and removed for every other voice, transcript and caption; `[pause]` and `[click]` stay tts-axi's own. Defaults can go in `config.toml`: `[hosted]` with `voice` and `max_cost`. Each click step is its own request, so tone can differ a little from one step to the next. For a polished version, keep the approved deck as it is and add the directions to a separate copy of it (for example `slides-polished.md`); tts-axi does not make the copy. The saved clips are the paid audio of your notes: they stay in `~/.tts-axi/cache/hosted` until you delete that folder (no expiry, and `doctor --fix` does not recreate them), and deleting it means the next hosted render pays for them again. The key is withheld from the deck recorder, and OpenRouter's replies are never printed, so an error shows only the status.
+
 `--slidev` needs nothing beyond tts-axi itself; presenting the copy live needs Node.js (`npm ci && npm run dev` in its folder). `--video` needs Node.js 22.22 or later, Slidev and Chrome for Testing, which `tts-axi doctor --fix` installs into `~/.tts-axi` (about 760 MB, pinned). Plain decks need none of these. The skill's [Slidev reference](skills/tts-axi/references/slidev.md) covers the effects, pacing and sharing.
 
 ## Voices and speed

@@ -6,6 +6,14 @@ All notable changes to tts-axi are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A hosted voice for narrated Slidev decks, opt-in per run. `tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks each click step through OpenRouter's speech endpoint instead of the local voice, and the click times follow the hosted clips' real lengths. The key comes from `OPENROUTER_API_KEY`; the notes' text leaves the Mac only when `--hosted` is passed, and nothing falls back to it. `--estimate` prints the characters, saved clips and cost without speaking, `--max-cost` (default 1 dollar, or `max_cost` under `[hosted]` in `config.toml`) refuses a dearer render before anything is paid for, and every clip is saved under `~/.tts-axi/cache/hosted` by model, voice, language and text, so a repeat render, a retry after a failure or an edit to one step pays only for what changed. `doctor` reports whether the key is set.
+
+### Changed
+
+- In a Slidev deck's notes, a bracketed delivery direction such as `[warm]` is now removed from the text the local voices speak and from the transcript and captions, where it used to be spoken aloud. A hosted Eleven v3 or v4 model receives the directions it knows; any other bracketed word is refused before spending.
+
 ## [0.4.0] - 2026-11-23
 
 ### Added

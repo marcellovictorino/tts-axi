@@ -42,6 +42,9 @@ type Deps struct {
 	Registry  engine.Registry     // zero: Ollama's registry and the pinned manifest
 	Qwen      engine.QwenSource   // zero: Hugging Face and the pinned files
 	Chrome    engine.ChromeSource // zero: Google's storage and the pinned archive
+	// HostedBase replaces OpenRouter's address in tests. Production never sets
+	// it, so notes and the key cannot be pointed elsewhere by the environment.
+	HostedBase string
 }
 
 // App is the state shared by all commands. Paths and settings load lazily so

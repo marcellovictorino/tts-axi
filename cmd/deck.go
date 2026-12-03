@@ -26,7 +26,9 @@ const slideGap = 600 * time.Millisecond
 
 func newDeckCmd(a *App) *cobra.Command {
 	var f speakFlags
-	var voice, images, outDir string
+	var voice, images, outDir, hostedModel string
+	var maxCost float64
+	var estimateOnly bool
 	var silent time.Duration
 	var slidevMode, video bool
 	c := &cobra.Command{
@@ -66,7 +68,21 @@ way slidev does: record only decks you trust.
 
   tts-axi deck talk.md
   tts-axi deck talk.md --images exported-pngs/ --voice Bryony
-  tts-axi deck slides.md --slidev --video`,
+  tts-axi deck slides.md --slidev --video
+
+--hosted <model> speaks a Slidev deck with a paid voice through OpenRouter
+instead of the local voice, for example
+--hosted elevenlabs/eleven-v4-turbo --voice george. It is opt-in per run:
+the notes' text is sent to OpenRouter, using the key in OPENROUTER_API_KEY,
+and nothing falls back to it. Delivery directions in the notes, such as
+[warm], are sent to models that act on them (Eleven v3 and v4) and removed
+for the rest, for the local voice, and from captions. --estimate prints the
+characters, saved clips and cost without speaking; a render whose cost is
+over --max-cost (default 1 dollar) is refused before anything is paid for.
+Each clip is saved by model, voice, language and text, so a repeat render
+or a retry pays only for clips that changed.
+
+  tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george --estimate`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.load(); err != nil {
@@ -91,6 +107,12 @@ way slidev does: record only decks you trust.
 			}
 			if video {
 				slidevMode = true
+			}
+			if hostedModel == "" && (estimateOnly || cmd.Flags().Changed("max-cost")) {
+				return output.Usage([]string{"add --hosted <model>, or drop the flag"}, "--estimate and --max-cost apply to --hosted")
+			}
+			if hostedModel != "" && !slidevMode {
+				return output.Usage([]string{"add --slidev, or drop --hosted"}, "--hosted applies to --slidev decks")
 			}
 			var sd slidev.Deck
 			var d script.Deck
@@ -118,7 +140,19 @@ way slidev does: record only decks you trust.
 			}
 			lang := firstNonEmpty(f.lang, d.Lang)
 			var v voices.Voice
-			if voice != "" {
+			var h *hostedRun
+			if hostedModel != "" {
+				if lang == "" {
+					lang = "en"
+				}
+				if !voices.IsLanguage(lang) {
+					return output.Usage([]string{"valid languages: " + strings.Join(voices.Languages, ", ")}, "unknown lang %q", lang)
+				}
+				if h, err = newHostedRun(a, hostedModel, voice, lang, maxCost, cmd.Flags().Changed("max-cost")); err != nil {
+					return err
+				}
+				v = voices.Voice{Name: h.Voice, Lang: lang}
+			} else if voice != "" {
 				var ok bool
 				if v, ok = a.voices.Find(voice); !ok {
 					return output.Usage([]string{"run `tts-axi voices` to see the voices"}, "unknown voice %q", voice)
@@ -137,8 +171,29 @@ way slidev does: record only decks you trust.
 			}
 			title := firstNonEmpty(f.title, d.Title)
 			if slidevMode {
-				lines := slidevLines(sd, v)
-				return produceDeck(cmd, a, &f, title, d, lines, nil, speed, format, silent, outDir,
+				lines, directions := slidevLines(sd, v)
+				if h != nil {
+					if err := h.prepare(lines, directions); err != nil {
+						return err
+					}
+					est, err := h.estimate(cmd.Context(), lines)
+					if err != nil {
+						return err
+					}
+					if estimateOnly {
+						a.printer.Emit(output.Obj{}.Set("model", h.Model).Set("voice", h.Voice).
+							Set("clips", est.Clips).Set("cached", est.Cached).Set("characters", est.Chars).
+							Set("usd_per_million", usd(est.PerMillion)).Set("cost_usd", usd(est.Cost)).Set("max_cost_usd", usd(h.MaxCost)).
+							Set("within_cap", est.Cost <= h.MaxCost).
+							Set("help", []string{"nothing was spoken or paid for", "drop --estimate to render it"}))
+						return nil
+					}
+					if est.Cost > h.MaxCost {
+						return output.Fail([]string{fmt.Sprintf("raise the cap: --max-cost %.2f", est.Cost+0.005), "nothing was spoken or paid for"},
+							"this render would cost about $%s, over the --max-cost of $%s (%d characters in %d new clips)", usd(est.Cost), usd(h.MaxCost), est.Chars, est.Clips-est.Cached)
+					}
+				}
+				return produceDeck(cmd, a, &f, title, d, lines, nil, speed, format, silent, outDir, h,
 					func(ctx context.Context, s *session, staged string, l deckLayout) (output.Obj, error) {
 						return finishSlidev(ctx, a, s, staged, filepath.Dir(args[0]), sd, lines, l, video)
 					})
@@ -150,16 +205,19 @@ way slidev does: record only decks you trust.
 					lines = append(lines, line{Segment: seg, Voice: v})
 				}
 			}
-			return produceDeck(cmd, a, &f, title, d, lines, pictures, speed, format, silent, "", nil)
+			return produceDeck(cmd, a, &f, title, d, lines, pictures, speed, format, silent, "", nil, nil)
 		},
 	}
 	f.register(c, false)
 	c.Flags().StringVar(&f.as, "as", "", "clip format: mp3 or m4a (default mp3)")
-	c.Flags().StringVar(&voice, "voice", "", "narrator voice (see `tts-axi voices`)")
+	c.Flags().StringVar(&voice, "voice", "", "narrator voice (see `tts-axi voices`); with --hosted, a voice of the hosted model")
 	c.Flags().StringVar(&images, "images", "", "folder of exported slide pictures (png, jpg or webp), one per slide")
 	c.Flags().DurationVar(&silent, "silent", 4*time.Second, "how long a slide without notes stays up")
 	c.Flags().BoolVar(&slidevMode, "slidev", false, "narrate a Slidev deck: split notes at [click], write the cues into a copy with the narration layer")
 	c.Flags().BoolVar(&video, "video", false, "with --slidev (implied): also record deck.mp4, chapters.txt and captions.srt")
+	c.Flags().StringVar(&hostedModel, "hosted", "", "with --slidev: speak with a paid OpenRouter model, for example elevenlabs/eleven-v4-turbo; sends the notes' text off this Mac")
+	c.Flags().Float64Var(&maxCost, "max-cost", 1, "with --hosted: refuse a render that would cost more than this many US dollars")
+	c.Flags().BoolVar(&estimateOnly, "estimate", false, "with --hosted: print the characters, saved clips and cost, and speak nothing")
 	c.Flags().StringVarP(&outDir, "out", "o", "", "with --slidev: write the narration into this folder (default: <name>-narration beside the deck)")
 	completeSpeakFlags(c)
 	_ = c.RegisterFlagCompletionFunc("voice", completeVoices(a))
@@ -184,14 +242,14 @@ type deckFinish func(ctx context.Context, s *session, staged string, l deckLayou
 
 // produceDeck speaks a deck and publishes it to the library, or, when
 // outDir is set, writes the episode folder there instead.
-func produceDeck(cmd *cobra.Command, a *App, f *speakFlags, title string, d script.Deck, lines []line, pictures []string, speed float64, format string, silent time.Duration, outDir string, finish deckFinish) error {
+func produceDeck(cmd *cobra.Command, a *App, f *speakFlags, title string, d script.Deck, lines []line, pictures []string, speed float64, format string, silent time.Duration, outDir string, h *hostedRun, finish deckFinish) error {
 	ctx := cmd.Context()
 	s, err := startSession(ctx, a, f.wait)
 	if err != nil {
 		return err
 	}
 	defer s.close()
-	sp, err := speakLines(ctx, a, s.stage, lines, speed, f.engine == "cpu")
+	sp, err := speakLines(ctx, a, s.stage, lines, speed, f.engine == "cpu", h)
 	if err != nil {
 		return err
 	}
