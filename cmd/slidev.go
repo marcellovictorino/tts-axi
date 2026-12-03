@@ -104,6 +104,7 @@ func slidevLines(sd slidev.Deck, v voices.Voice) (lines []line, directions []str
 		if s.Hidden {
 			continue
 		}
+		delivery := firstNonEmpty(s.Delivery, sd.Delivery)
 		for k, step := range s.Steps {
 			if k > 0 {
 				lines = append(lines, line{Segment: script.Segment{Pause: clickPause, Chapter: chapter}, cue: true})
@@ -121,7 +122,7 @@ func slidevLines(sd slidev.Deck, v voices.Voice) (lines []line, directions []str
 						continue
 					}
 				}
-				lines = append(lines, line{Segment: seg, Voice: v, Sent: sent, spoken: hosted.Strip(sent)})
+				lines = append(lines, line{Segment: seg, Voice: v, Sent: sent, spoken: hosted.Strip(sent), Instr: delivery, step: k + 1})
 			}
 		}
 		chapter++

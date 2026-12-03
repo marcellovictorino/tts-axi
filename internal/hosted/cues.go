@@ -76,7 +76,8 @@ func KnownDirections() []string {
 	return out
 }
 
-// Policy says how a model gets directions: sent as written, or removed.
+// Policy says how a model gets directions: sent as written, removed, or
+// removed with the delivery line sent as instructions.
 type Policy int
 
 const (
@@ -84,14 +85,23 @@ const (
 	Remove Policy = iota
 	// Pass sends directions as written.
 	Pass
+	// Instruct removes directions from the text, because the model would
+	// read them aloud, and sends the delivery line as its instructions
+	// (Gemini, OpenAI, Fish).
+	Instruct
 )
 
 // PolicyFor returns how a model treats directions, or an error for a model
 // tts-axi does not know how to prepare text for.
 func PolicyFor(model string) (Policy, error) {
+	for _, family := range []string{"google/", "openai/", "fish-audio/"} {
+		if name, ok := strings.CutPrefix(model, family); ok && name != "" {
+			return Instruct, nil
+		}
+	}
 	name, ok := strings.CutPrefix(model, "elevenlabs/")
 	if !ok || name == "" {
-		return Remove, fmt.Errorf("tts-axi prepares text only for ElevenLabs models (elevenlabs/...), not %q", model)
+		return Remove, fmt.Errorf("tts-axi prepares text only for ElevenLabs (elevenlabs/...), Google (google/...), OpenAI (openai/...) and Fish Audio (fish-audio/...) models, not %q", model)
 	}
 	switch {
 	case strings.HasPrefix(name, "eleven-v3"), strings.HasPrefix(name, "eleven-v4"):
@@ -117,14 +127,21 @@ func Check(model string, directions []string) error {
 }
 
 // Prepare returns the text to send for a model: directions kept for a model
-// that acts on them, removed for the rest. It assumes Check has passed.
+// that acts on them, removed for the rest (an instruct model gets its style
+// from the delivery line instead). It assumes Check has passed.
 func Prepare(model, text string) (string, error) {
 	p, err := PolicyFor(model)
 	if err != nil {
 		return "", err
 	}
-	if p == Remove {
-		return Strip(text), nil
+	if p == Pass {
+		return text, nil
 	}
-	return text, nil
+	return Strip(text), nil
+}
+
+// TakesInstructions says whether a model acts on a delivery line.
+func TakesInstructions(model string) bool {
+	p, err := PolicyFor(model)
+	return err == nil && p == Instruct
 }

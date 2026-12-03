@@ -278,12 +278,12 @@ func pcmData(data []byte) ([]byte, error) {
 	return nil, fmt.Errorf("no data chunk")
 }
 
-// MP3ToReference decodes an mp3 into a 24 kHz mono 16-bit WAV. The input is
-// forced to be mp3 rather than guessed, any decoding error fails it (so a
-// truncated reply is refused), and at most maxLen of audio is written, so a
-// reply cannot grow without bound.
-func MP3ToReference(ctx context.Context, ffmpeg, in, out string, maxLen time.Duration) error {
-	if err := runFFmpeg(ctx, ffmpeg, []string{"-y", "-v", "error", "-xerror", "-f", "mp3", "-i", in, "-vn",
+// ClipToReference decodes a hosted clip, an mp3 or a wav, into a 24 kHz mono
+// 16-bit WAV. The input is forced to the format asked for rather than
+// guessed, any decoding error fails it (so a truncated reply is refused), and
+// at most maxLen of audio is written, so a reply cannot grow without bound.
+func ClipToReference(ctx context.Context, ffmpeg, format, in, out string, maxLen time.Duration) error {
+	if err := runFFmpeg(ctx, ffmpeg, []string{"-y", "-v", "error", "-xerror", "-f", format, "-i", in, "-vn",
 		"-t", fmt.Sprintf("%.0f", maxLen.Seconds()+1), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", out}); err != nil {
 		return err
 	}

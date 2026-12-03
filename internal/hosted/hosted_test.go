@@ -38,7 +38,7 @@ func TestDirectionsFollowTheModel(t *testing.T) {
 	if got, err := Prepare("elevenlabs/eleven-multilingual-v2", "[warm] Hi."); err != nil || got != "Hi." {
 		t.Errorf("multilingual v2: %q, %v", got, err)
 	}
-	if _, err := Prepare("openai/gpt-4o-mini-tts", "Hi."); err == nil {
+	if _, err := Prepare("heygen/heygen-voice-1", "Hi."); err == nil {
 		t.Error("a model tts-axi cannot prepare text for was accepted")
 	}
 }
@@ -46,14 +46,34 @@ func TestDirectionsFollowTheModel(t *testing.T) {
 // Intent (cache): two clips differing in any one of model, voice, language or
 // text have different keys, including when the parts shift between fields.
 func TestKeySeparatesEveryPart(t *testing.T) {
-	base := Key("m", "v", "en", "text")
+	base := Key("m", "v", "en", "text", "")
 	for name, k := range map[string]string{
-		"model": Key("m2", "v", "en", "text"), "voice": Key("m", "v2", "en", "text"),
-		"lang": Key("m", "v", "fr", "text"), "text": Key("m", "v", "en", "text2"),
-		"shifted": Key("mv", "", "en", "text"),
+		"model": Key("m2", "v", "en", "text", ""), "voice": Key("m", "v2", "en", "text", ""),
+		"lang": Key("m", "v", "fr", "text", ""), "text": Key("m", "v", "en", "text2", ""), "instructions": Key("m", "v", "en", "text", "warm"),
+		"shifted": Key("mv", "", "en", "text", ""),
 	} {
 		if k == base {
 			t.Errorf("changing %s did not change the key", name)
+		}
+	}
+}
+
+// Intent (TTS-20 slice 3: instruction-style models take a delivery line, not
+// inline directions): Gemini, OpenAI and Fish receive the text with
+// directions removed and are the models that take instructions; ElevenLabs
+// models are not.
+func TestInstructionModelsGetPlainTextAndTakeInstructions(t *testing.T) {
+	for _, m := range []string{"google/gemini-3.8-flash-tts", "openai/gpt-4o-mini-tts", "fish-audio/s2.1-pro"} {
+		if got, err := Prepare(m, "[warm] Hi there."); err != nil || got != "Hi there." {
+			t.Errorf("%s: %q, %v", m, got, err)
+		}
+		if !TakesInstructions(m) {
+			t.Errorf("%s should take instructions", m)
+		}
+	}
+	for _, m := range []string{"elevenlabs/eleven-v4-turbo", "elevenlabs/eleven-flash-v2.5"} {
+		if TakesInstructions(m) {
+			t.Errorf("%s should not take instructions", m)
 		}
 	}
 }
