@@ -447,7 +447,6 @@ func TestHostedRenderReadsThePriceOnce(t *testing.T) {
 // the clips ffmpeg makes for the other tests. The render accepts it, caches
 // the reply as sent, and times the click from its measured length.
 func TestHostedRenderAcceptsARecordedElevenLabsReply(t *testing.T) {
-	const recorded = 3.36 // seconds, from ffprobe on the saved reply
 	e, srv, _ := hostedEnv(t)
 	clip, err := os.ReadFile(filepath.Join("testdata", "elevenlabs-v4-turbo-recorded.mp3"))
 	if err != nil {
@@ -473,10 +472,13 @@ func TestHostedRenderAcceptsARecordedElevenLabsReply(t *testing.T) {
 
 	src, _ := os.ReadFile(filepath.Join(e.dir, "recorded-narration", "slidev", "slides.md"))
 	_, cues := readCues(t, string(src), 0)
-	// Trimming only removes silence, so the first step lasts at most the
-	// recorded length plus its padding, and still most of it.
-	max := recorded + 2*clipPad.Seconds() + clickLead.Seconds()
-	if len(cues) != 1 || cues[0] > max+0.12 || cues[0] < recorded/2 {
-		t.Errorf("click cues %v, want one between %.2f and %.2f s", cues, recorded/2, max)
+	// The fixture's first and last samples at or above the trim threshold
+	// (500 of 32767), measured by a separate decode at 24 kHz, leave 3.188 s
+	// once 60 ms of padding is kept; the click fires clickLead after that.
+	// An untrimmed clip would give 3.36 s, a fixed cue anything else.
+	const trimmed = 3.188
+	want := trimmed + clickLead.Seconds()
+	if len(cues) != 1 || math.Abs(cues[0]-want) > 0.02 {
+		t.Errorf("click cues %v, want one near %.3f s (the trimmed %.3f s plus the click lead)", cues, want, trimmed)
 	}
 }
