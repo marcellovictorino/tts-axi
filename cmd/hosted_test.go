@@ -475,7 +475,6 @@ func TestHostedRenderAcceptsARecordedElevenLabsReply(t *testing.T) {
 	// The fixture's first and last samples at or above the trim threshold
 	// (500 of 32767), measured by a separate decode at 24 kHz, leave 3.188 s
 	// once 60 ms of padding is kept; the click fires clickLead after that.
-	// An untrimmed clip would give 3.36 s, a fixed cue anything else.
 	const trimmed = 3.188
 	want := trimmed + clickLead.Seconds()
 	if len(cues) != 1 || math.Abs(cues[0]-want) > 0.02 {
