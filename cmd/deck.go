@@ -83,15 +83,16 @@ written, brackets included; a Slidev deck's local voice does not say them.
 characters, saved clips and cost without speaking; a render whose cost is
 over --max-cost (default 1 dollar) is refused before anything is paid for.
 Each clip is saved by model, voice, language and text, so a repeat render
-or a retry pays only for clips that changed. --retake 4.2 speaks slide 4's
-second step again (step 1 plays when the slide opens) and replaces its saved
-clip, for a take you did not like; the other clips stay as they are.
+or a retry pays only for clips that changed. In a --slidev deck,
+--retake 4.2 speaks slide 4's second step again (step 1 plays when the slide
+opens) and replaces its saved clip, for a take you did not like; the other
+clips stay as they are. A plain deck has no steps and refuses --retake.
 
-Models that take instructions (Gemini google/..., OpenAI openai/..., Fish
-fish-audio/...) are told how to say each slide by a delivery line: put
-delivery: warm, unhurried in the deck's first frontmatter for every slide, or
-in a slide's own frontmatter to change it there. [direction] words in the
-notes are removed for these models. A model that takes directions in the
+In a --slidev deck, models that take instructions (Gemini google/..., OpenAI
+openai/..., Fish fish-audio/...) are told how to say each slide by a delivery
+line: put delivery: warm, unhurried in the deck's first frontmatter for every
+slide, or in a slide's own frontmatter to change it there (a plain deck
+ignores it). [direction] words in the notes are removed for these models. A model that takes directions in the
 notes (Eleven v3 and v4) does not receive the line.
 
   tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george --estimate`,

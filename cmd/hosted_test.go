@@ -222,9 +222,10 @@ func TestHostedDirectionsFollowTheModel(t *testing.T) {
 	}
 }
 
-// Intent (opt-in only): --hosted needs a voice and an ElevenLabs model, and
-// --speed is refused with it (an empty --speed= too), and its companions need --hosted; a [hosted] voice and
-// cap in config.toml fill in what a run leaves out.
+// Intent (opt-in only): --hosted needs a voice and a supported model, and
+// --speed is refused with it (an empty --speed= too); its companions need
+// --hosted; a [hosted] voice and cap in config.toml fill in what a run leaves
+// out.
 func TestHostedFlagMistakes(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	e.run("deck", deck, "--hosted", turbo, "--voice", "george", "--speed", "0.2").fails(t, 2, "--speed does not apply to --hosted")
