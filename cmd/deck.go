@@ -27,6 +27,7 @@ const slideGap = 600 * time.Millisecond
 func newDeckCmd(a *App) *cobra.Command {
 	var f speakFlags
 	var voice, images, outDir, hostedModel string
+	var retake []string
 	var maxCost float64
 	var estimateOnly bool
 	var silent time.Duration
@@ -80,7 +81,16 @@ for the rest, for the local voice, and from captions. --estimate prints the
 characters, saved clips and cost without speaking; a render whose cost is
 over --max-cost (default 1 dollar) is refused before anything is paid for.
 Each clip is saved by model, voice, language and text, so a repeat render
-or a retry pays only for clips that changed.
+or a retry pays only for clips that changed. --retake 4.2 speaks slide 4's
+second step again (step 1 plays when the slide opens) and replaces its saved
+clip, for a take you did not like; the other clips stay as they are.
+
+Models that take instructions (Gemini google/..., OpenAI openai/..., Fish
+fish-audio/...) are told how to say each slide by a delivery line: put
+delivery: warm, unhurried in the deck's first frontmatter for every slide, or
+in a slide's own frontmatter to change it there. [direction] words in the
+notes are removed for these models. A model that takes directions in the
+notes (Eleven v3 and v4) does not receive the line.
 
   tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george --estimate`,
 		Args: cobra.ExactArgs(1),
@@ -110,6 +120,9 @@ or a retry pays only for clips that changed.
 			}
 			if hostedModel == "" && (estimateOnly || cmd.Flags().Changed("max-cost")) {
 				return output.Usage([]string{"add --hosted <model>, or drop the flag"}, "--estimate and --max-cost apply to --hosted")
+			}
+			if hostedModel == "" && len(retake) > 0 {
+				return output.Usage([]string{"add --hosted <model>, or drop --retake"}, "--retake applies to --hosted")
 			}
 			if hostedModel != "" && !slidevMode {
 				return output.Usage([]string{"add --slidev, or drop --hosted"}, "--hosted applies to --slidev decks")
@@ -173,24 +186,11 @@ or a retry pays only for clips that changed.
 			if slidevMode {
 				lines, directions := slidevLines(sd, v)
 				if h != nil {
-					if err := h.prepare(lines, directions); err != nil {
+					if err := h.setRetakes(lines, retake); err != nil {
 						return err
 					}
-					est, err := h.estimate(cmd.Context(), lines)
-					if err != nil {
+					if done, err := h.preflight(cmd.Context(), lines, directions, estimateOnly); done || err != nil {
 						return err
-					}
-					if estimateOnly {
-						a.printer.Emit(output.Obj{}.Set("model", h.Model).Set("voice", h.Voice).
-							Set("clips", est.Clips).Set("cached", est.Cached).Set("characters", est.Chars).
-							Set("usd_per_million", usd(est.PerMillion)).Set("cost_usd", usd(est.Cost)).Set("max_cost_usd", usd(h.MaxCost)).
-							Set("within_cap", est.Cost <= h.MaxCost).
-							Set("help", []string{"nothing was spoken or paid for", "drop --estimate to render it"}))
-						return nil
-					}
-					if est.Cost > h.MaxCost {
-						return output.Fail([]string{fmt.Sprintf("raise the cap: --max-cost %.2f", est.Cost+0.005), "nothing was spoken or paid for"},
-							"this render would cost about $%s, over the --max-cost of $%s (%d characters in %d new clips)", usd(est.Cost), usd(h.MaxCost), est.Chars, est.Clips-est.Cached)
 					}
 				}
 				return produceDeck(cmd, a, &f, title, d, lines, nil, speed, format, silent, outDir, h,
@@ -218,6 +218,7 @@ or a retry pays only for clips that changed.
 	c.Flags().StringVar(&hostedModel, "hosted", "", "with --slidev: speak with a paid OpenRouter model, for example elevenlabs/eleven-v4-turbo; sends the notes' text off this Mac")
 	c.Flags().Float64Var(&maxCost, "max-cost", 1, "with --hosted: refuse a render that would cost more than this many US dollars")
 	c.Flags().BoolVar(&estimateOnly, "estimate", false, "with --hosted: print the characters, saved clips and cost, and speak nothing")
+	c.Flags().StringArrayVar(&retake, "retake", nil, "with --hosted: speak this step again, whatever is saved, as slide.step (4.2 is slide 4's second step); repeatable")
 	c.Flags().StringVarP(&outDir, "out", "o", "", "with --slidev: write the narration into this folder (default: <name>-narration beside the deck)")
 	completeSpeakFlags(c)
 	_ = c.RegisterFlagCompletionFunc("voice", completeVoices(a))

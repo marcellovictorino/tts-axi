@@ -21,6 +21,9 @@ type Slide struct {
 	// Hidden slides (hide or disabled in the frontmatter) are not shown by
 	// Slidev, so they are not narrated.
 	Hidden bool
+	// Delivery is the frontmatter delivery line: how a hosted voice that takes
+	// instructions should say this slide. Empty means the deck's.
+	Delivery string
 
 	from, to int    // the slide's lines in the source, [from, to)
 	raw      string // those lines, frontmatter included
@@ -35,8 +38,10 @@ type Deck struct {
 	Transition string // headmatter transition
 	// Say is the headmatter say: list, how to pronounce a word or name:
 	// Slidev: slide dev. It changes what is spoken, never what is shown.
-	Say    map[string]string
-	Slides []Slide
+	Say map[string]string
+	// Delivery is the headmatter delivery line, for slides without their own.
+	Delivery string
+	Slides   []Slide
 
 	lines []string // the source, for Render
 }
@@ -119,6 +124,7 @@ func Parse(src string) (Deck, error) {
 	}
 	head := d.Slides[0].frontmatter()
 	d.Title, d.Lang, d.Theme, d.Transition = head["title"], strings.ToLower(head["lang"]), head["theme"], head["transition"]
+	d.Delivery = head["delivery"]
 	if d.Title == "" {
 		d.Title = d.Slides[0].Title
 	}
@@ -174,6 +180,7 @@ func (s *Slide) read(n int) error {
 	if fm["src"] != "" {
 		return fmt.Errorf("slide %d imports slides from %s; copy them into slides.md to narrate them", n, fm["src"])
 	}
+	s.Delivery = fm["delivery"]
 	s.Hidden = fm["hide"] == "true" || fm["disabled"] == "true"
 	content = strings.TrimSpace(content)
 	if s.Hidden {

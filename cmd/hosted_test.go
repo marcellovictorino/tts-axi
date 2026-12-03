@@ -229,7 +229,7 @@ func TestHostedFlagMistakes(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	e.run("deck", deck, "--hosted", turbo, "--voice", "george").fails(t, 2, "applies to --slidev")
 	e.run("deck", deck, "--slidev", "--hosted", turbo).fails(t, 2, "needs a hosted voice")
-	e.run("deck", deck, "--slidev", "--hosted", "openai/gpt-4o-mini-tts", "--voice", "alloy").fails(t, 2, "only for ElevenLabs")
+	e.run("deck", deck, "--slidev", "--hosted", "heygen/heygen-voice-1", "--voice", "nadine").fails(t, 2, "only for ElevenLabs")
 	e.run("deck", deck, "--slidev", "--estimate").fails(t, 2, "apply to --hosted")
 	e.run("deck", deck, "--slidev", "--max-cost", "2").fails(t, 2, "apply to --hosted")
 	e.run("deck", deck, "--slidev", "--hosted", turbo, "--voice", "george", "--max-cost", "0").fails(t, 2, "more than 0 dollars")
@@ -301,7 +301,7 @@ func TestHostedRenderRecountsMissingClipsUnderItsLock(t *testing.T) {
 		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
 		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
 	}
-	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent)
+	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent, "")
 	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestHostedRenderRecountsMissingClipsUnderItsLock(t *testing.T) {
 	if err != nil || est.Cached != 1 || est.Cost > h.MaxCost {
 		t.Fatalf("the first estimate should fit the cap with one clip saved: %+v, %v", est, err)
 	}
-	if err := os.Remove(filepath.Join(cache.Dir, keyB+".mp3")); err != nil {
+	if err := os.Remove(filepath.Join(cache.Dir, keyB)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
@@ -326,7 +326,7 @@ func TestHostedRefusesAReplyThatIsNotAnMP3(t *testing.T) {
 	e, srv, deck := hostedEnv(t)
 	for _, reply := range [][]byte{testutil.SpeechWAV("Welcome to the talk."), []byte("<html>not audio</html>")} {
 		srv.SetReply(reply)
-		e.hostedRun(deck).fails(t, 1, "not a usable mp3")
+		e.hostedRun(deck).fails(t, 1, "not usable audio")
 	}
 	if saved, _ := filepath.Glob(filepath.Join(e.dir, "tts", "cache", "hosted", "*")); len(saved) != 0 {
 		t.Errorf("a bad reply was saved: %v", saved)
@@ -393,11 +393,11 @@ func TestHostedCapHoldsForAClipLostMidRender(t *testing.T) {
 		{Segment: script.Segment{Text: "x"}, Sent: strings.Repeat("a", 15)},
 		{Segment: script.Segment{Text: "y"}, Sent: strings.Repeat("b", 15)},
 	}
-	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent)
+	keyB := hosted.Key(turbo, "george", "en", lines[1].Sent, "")
 	if err := cache.Put(keyB, mustMP3(t, lines[1].Sent)); err != nil {
 		t.Fatal(err)
 	}
-	srv.SetOnSpeech(func() { _ = os.Remove(filepath.Join(cache.Dir, keyB+".mp3")) })
+	srv.SetOnSpeech(func() { _ = os.Remove(filepath.Join(cache.Dir, keyB)) })
 	if _, err := speakHosted(context.Background(), a, e.dir, lines, h); err == nil || !strings.Contains(err.Error(), "over the --max-cost") {
 		t.Errorf("speakHosted: %v", err)
 	}

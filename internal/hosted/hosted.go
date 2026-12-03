@@ -39,9 +39,19 @@ type Client struct {
 	Key  string
 }
 
-// Request is one clip: a model, a voice, the language and the text as sent.
+// Request is one clip: a model, a voice, the language and the text as sent,
+// and for models that take them, delivery instructions.
 type Request struct {
-	Model, Voice, Lang, Text string
+	Model, Voice, Lang, Text, Instructions string
+}
+
+// Format is the audio format a model is asked for. Gemini TTS refuses mp3 and
+// answers wav; every other model answers mp3.
+func Format(model string) string {
+	if strings.HasPrefix(model, "google/") {
+		return "wav"
+	}
+	return "mp3"
 }
 
 // StatusError is a refusal from the service. It carries the status only: the
@@ -70,15 +80,19 @@ func (c Client) client() *http.Client {
 	return &cp
 }
 
-// maxReply bounds one reply; a speech clip is a few hundred kilobytes.
-const maxReply = 16 << 20
+// maxReply bounds one reply: an mp3 clip is a few hundred kilobytes, and
+// Gemini's wav (24 kHz mono, 48 KB a second) is capped by its provider at 32 MiB.
+const maxReply = 32 << 20
 
-// Speak returns the mp3 for one clip.
+// Speak returns the audio for one clip, in the model's Format.
 func (c Client) Speak(ctx context.Context, r Request) ([]byte, error) {
 	body := map[string]any{
-		"model": r.Model, "input": r.Text, "voice": r.Voice, "response_format": "mp3",
+		"model": r.Model, "input": r.Text, "voice": r.Voice, "response_format": Format(r.Model),
 	}
-	if r.Lang != "" {
+	if r.Instructions != "" {
+		body["instructions"] = r.Instructions
+	}
+	if r.Lang != "" && strings.HasPrefix(r.Model, "elevenlabs/") {
 		// ElevenLabs reads the language from this option; without it a
 		// non-English deck would be spoken with English rules.
 		body["provider"] = map[string]any{"options": map[string]any{"elevenlabs": map[string]any{"language_code": r.Lang}}}
@@ -121,8 +135,20 @@ func (c Client) do(req *http.Request) ([]byte, error) {
 	return data, nil
 }
 
+// audioTokensPerChar bounds the audio tokens a token-priced model (Gemini)
+// bills for each character spoken: at about 13 characters a second and 25
+// audio tokens a second it is 1.9, rounded up so the estimate errs high.
+const audioTokensPerChar = 2.2
+
+// charsPerToken converts the text's own token price to a character price.
+const charsPerToken = 4
+
 // PricePerChar reads a speech model's price for one character of input from
 // OpenRouter's model list. The list is public, so an estimate needs no key.
+// Most models are priced per character of input. A model that also lists a
+// completion price (Gemini) bills per token of input and of audio output, so
+// its price is worked out per character from the two token prices; that is an
+// estimate, which the cap treats like any other.
 func (c Client) PricePerChar(ctx context.Context, model string) (float64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base()+"/models?"+url.Values{"output_modalities": {"speech"}}.Encode(), nil)
 	if err != nil {
@@ -136,7 +162,8 @@ func (c Client) PricePerChar(ctx context.Context, model string) (float64, error)
 		Data []struct {
 			ID      string `json:"id"`
 			Pricing struct {
-				Prompt string `json:"prompt"`
+				Prompt     string `json:"prompt"`
+				Completion string `json:"completion"`
 			} `json:"pricing"`
 		} `json:"data"`
 	}
@@ -152,7 +179,14 @@ func (c Client) PricePerChar(ctx context.Context, model string) (float64, error)
 		if err != nil || p < 0 || math.IsNaN(p) || math.IsInf(p, 0) {
 			return 0, fmt.Errorf("OpenRouter lists no usable price for %s", model)
 		}
-		return p, nil
+		if m.Pricing.Completion == "" || m.Pricing.Completion == "0" {
+			return p, nil
+		}
+		out, err := strconv.ParseFloat(m.Pricing.Completion, 64)
+		if err != nil || out < 0 || math.IsNaN(out) || math.IsInf(out, 0) {
+			return 0, fmt.Errorf("OpenRouter lists no usable price for %s", model)
+		}
+		return p/charsPerToken + out*audioTokensPerChar, nil
 	}
 	return 0, fmt.Errorf("OpenRouter lists no speech model %s", model)
 }
@@ -161,17 +195,18 @@ func (c Client) PricePerChar(ctx context.Context, model string) (float64, error)
 // after a failure and an edit to one step pay only for the clips that changed.
 type Cache struct{ Dir string }
 
-// Key names a clip: the model, voice, language and text as sent.
-func Key(model, voice, lang, sent string) string {
+// Key names a clip: the model, voice, language, text as sent and delivery
+// instructions, with the audio format as its extension.
+func Key(model, voice, lang, sent, instructions string) string {
 	h := sha256.New()
-	for _, part := range []string{"mp3", model, voice, lang, sent} {
+	for _, part := range []string{Format(model), model, voice, lang, sent, instructions} {
 		// A length prefix keeps ("ab","c") and ("a","bc") apart.
 		fmt.Fprintf(h, "%d:%s;", len(part), part)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil)) + "." + Format(model)
 }
 
-func (c Cache) path(key string) string { return filepath.Join(c.Dir, key+".mp3") }
+func (c Cache) path(key string) string { return filepath.Join(c.Dir, key) }
 
 // Path returns the saved clip's file when there is one.
 func (c Cache) Path(key string) (string, bool) {
@@ -180,7 +215,7 @@ func (c Cache) Path(key string) (string, bool) {
 	return p, err == nil && fi.Size() > 0
 }
 
-// Put saves a clip.
+// Put saves a clip, replacing the one with the same key.
 func (c Cache) Put(key string, mp3 []byte) error {
 	if err := os.MkdirAll(c.Dir, 0o755); err != nil {
 		return err
@@ -188,5 +223,8 @@ func (c Cache) Put(key string, mp3 []byte) error {
 	return config.WriteFileAtomic(c.path(key), mp3, 0o644)
 }
 
-// Chars counts the characters OpenRouter bills for a text.
-func Chars(text string) int { return utf8.RuneCountInString(text) }
+// Chars counts the characters OpenRouter bills for a clip: its text, and any
+// delivery instructions (Fish adds them to the text it bills).
+func Chars(text, instructions string) int {
+	return utf8.RuneCountInString(text) + utf8.RuneCountInString(instructions)
+}

@@ -18,6 +18,7 @@ import (
 func newSayCmd(a *App) *cobra.Command {
 	var f speakFlags
 	var file, voice string
+	var hf hostedFlags
 	c := &cobra.Command{
 		Use:   "say [text]",
 		Short: "Speak text in one voice into one audio file",
@@ -31,7 +32,20 @@ French, Noa in Spanish, Henrik in German).
   tts-axi say "Good morning. Here is your briefing."
   tts-axi say --file notes.md --title "Release notes"
   echo "Bom dia" | tts-axi say - --lang pt
-  tts-axi say "Hello" --voice Bryony --out hello.m4a`,
+  tts-axi say "Hello" --voice Bryony --out hello.m4a
+
+--hosted <model> speaks with a paid voice through OpenRouter instead of the
+local one, for example --hosted elevenlabs/eleven-v4-turbo --voice george. It
+is opt-in per run: the text is sent to OpenRouter, using the key in
+OPENROUTER_API_KEY, and nothing falls back to it. [warm]-style directions in
+the text go to models that act on them (Eleven v3 and v4) and are removed for
+the rest. Models that take instructions (Gemini, OpenAI, Fish) are told how to
+speak by --delivery "warm, unhurried". --estimate prints the cost without
+speaking; a render over --max-cost (default 1 dollar) is refused before
+anything is paid for. Clips are saved by model, voice, text and delivery, so a
+repeat run pays nothing.
+
+  tts-axi say "Good morning" --hosted google/gemini-3.8-flash-tts --voice Kore --delivery "bright, friendly" --estimate`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.load(); err != nil {
@@ -66,9 +80,19 @@ French, Noa in Spanish, Henrik in German).
 			if err != nil {
 				return output.Usage(nil, "%v", err)
 			}
+			if err := hf.check(cmd); err != nil {
+				return err
+			}
 			lang := firstNonEmpty(f.lang, sc.Lang)
 			var v voices.Voice
-			if voice != "" {
+			var h *hostedRun
+			if hf.model != "" {
+				if h, err = hf.build(cmd, a, voice, firstNonEmpty(lang, "en")); err != nil {
+					return err
+				}
+				lang = h.Lang
+				v = voices.Voice{Name: h.Voice, Lang: lang}
+			} else if voice != "" {
 				var ok bool
 				if v, ok = a.voices.Find(voice); !ok {
 					return output.Usage([]string{"run `tts-axi voices` to see the voices"}, "unknown voice %q", voice)
@@ -86,13 +110,20 @@ French, Noa in Spanish, Henrik in German).
 			for i, seg := range sc.Segments {
 				lines[i] = line{Segment: seg, Voice: v}
 			}
+			if h != nil {
+				var done bool
+				if lines, done, err = prepareHosted(cmd, h, &hf, lines); done || err != nil {
+					return err
+				}
+			}
 			title := firstNonEmpty(f.title, sc.Title, titleFrom(lines))
-			return produce(cmd, a, &f, "say", title, nil, lines, speed, format)
+			return produce(cmd, a, &f, "say", title, nil, lines, speed, format, h)
 		},
 	}
 	f.register(c, true)
 	c.Flags().StringVarP(&file, "file", "f", "", "read the text from a file (- for standard input)")
-	c.Flags().StringVar(&voice, "voice", "", "voice name (see `tts-axi voices`)")
+	c.Flags().StringVar(&voice, "voice", "", "voice name (see `tts-axi voices`); with --hosted, a voice of the hosted model")
+	hf.register(c)
 	completeSpeakFlags(c)
 	_ = c.RegisterFlagCompletionFunc("voice", completeVoices(a))
 	return c
@@ -100,14 +131,14 @@ French, Noa in Spanish, Henrik in German).
 
 // produce speaks lines, joins them with chapters and delivers the episode;
 // say and render share it.
-func produce(cmd *cobra.Command, a *App, f *speakFlags, kind, title string, chapters []string, lines []line, speed float64, format string) error {
+func produce(cmd *cobra.Command, a *App, f *speakFlags, kind, title string, chapters []string, lines []line, speed float64, format string, h *hostedRun) error {
 	ctx := cmd.Context()
 	s, err := startSession(ctx, a, f.wait)
 	if err != nil {
 		return err
 	}
 	defer s.close()
-	sp, err := speakLines(ctx, a, s.stage, lines, speed, f.engine == "cpu", nil)
+	sp, err := speakLines(ctx, a, s.stage, lines, speed, f.engine == "cpu", h)
 	if err != nil {
 		return err
 	}

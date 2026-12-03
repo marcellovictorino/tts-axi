@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -61,14 +62,18 @@ func (o *OpenRouter) SetRawReply(s string) { o.mu.Lock(); o.rawReply = s; o.mu.U
 // ModelRequests counts the requests for the model list.
 func (o *OpenRouter) ModelRequests() int { o.mu.Lock(); defer o.mu.Unlock(); return o.models }
 
-// Prices are dollars per character, as OpenRouter lists them: $40 per million
-// characters for the Turbo and Flash models, $80 for v4.
-var openRouterPrices = map[string]string{
-	"elevenlabs/eleven-v4-turbo":   "0.00004",
-	"elevenlabs/eleven-v4":         "0.00008",
-	"elevenlabs/eleven-flash-v2.5": "0.00004",
+// openRouterPrices are the prompt and completion prices as OpenRouter lists
+// them. ElevenLabs and Fish are priced per character of input ($40 per
+// million for the Turbo and Flash models, $80 for v4, $15 for Fish) with no
+// completion price; Gemini is priced per token of input and of audio output.
+var openRouterPrices = map[string][2]string{
+	"elevenlabs/eleven-v4-turbo":   {"0.00004", "0"},
+	"elevenlabs/eleven-v4":         {"0.00008", "0"},
+	"elevenlabs/eleven-flash-v2.5": {"0.00004", "0"},
+	"fish-audio/s2.1-pro":          {"0.000015", "0"},
+	"google/gemini-3.8-flash-tts":  {"0.0000005", "0.000009"},
 	// A catalogue entry whose price would defeat a cost cap.
-	"elevenlabs/eleven-nan-price": "NaN",
+	"elevenlabs/eleven-nan-price": {"NaN", "0"},
 }
 
 // StartOpenRouter serves the stand-in until the test ends.
@@ -85,7 +90,7 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 		o.mu.Unlock()
 		var list []map[string]any
 		for id, p := range openRouterPrices {
-			list = append(list, map[string]any{"id": id, "pricing": map[string]string{"prompt": p, "completion": "0"}})
+			list = append(list, map[string]any{"id": id, "pricing": map[string]string{"prompt": p[0], "completion": p[1]}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
 	})
@@ -130,6 +135,18 @@ func StartOpenRouter(t *testing.T) *OpenRouter {
 			return
 		}
 		text, _ := body["input"].(string)
+		// Gemini TTS refuses mp3, as the real service does, and answers wav.
+		model, _ := body["model"].(string)
+		format, _ := body["response_format"].(string)
+		if strings.HasPrefix(model, "google/") != (format == "wav") {
+			http.Error(w, "unsupported response_format", http.StatusBadRequest)
+			return
+		}
+		if format == "wav" {
+			w.Header().Set("Content-Type", "audio/wav")
+			_, _ = w.Write(SpeechWAV(text))
+			return
+		}
 		cmd := exec.Command("ffmpeg", "-v", "error", "-f", "wav", "-i", "-", "-f", "mp3", "-")
 		cmd.Stdin = bytes.NewReader(SpeechWAV(text))
 		out, err := cmd.Output()

@@ -99,6 +99,11 @@ type line struct {
 	// acts on them; Text, which every local voice, caption and transcript
 	// uses, has them removed. Empty means no directions.
 	Sent string
+	// Instr is the delivery line for a hosted model that takes instructions.
+	Instr string
+	// step is the 1-based click step of a Slidev slide the line belongs to;
+	// 0 outside a deck. --retake names steps by slide and step.
+	step int
 	// spoken is what a local voice says when it differs from Text: Text with
 	// the deck's say-as list applied. Empty means Text.
 	spoken string
