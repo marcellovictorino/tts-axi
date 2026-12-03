@@ -111,11 +111,47 @@ a second. The narration sets how long the agent works: leave about 6 s of
 words between the question and the tool click, and about 4 s between the tool
 and the answer. Say on the slide that the session is scripted.
 
+## Pronunciation (`say:`)
+
+A name the voice would misread goes in the deck's headmatter, as a mapping from the word to how to say it:
+
+```yaml
+say: {Slidev: slide dev, tts-axi: T T S axi, SQL: sequel}
+```
+
+Both the local and the hosted voice say the respelled form; slides, captions and the transcript keep the word as written. Matching ignores case and needs the whole word (`Go` does not touch `Google`), and a `[direction]` is never changed. Write the respelling the way a person would say it, in plain words, not phonetic symbols. Check a respelling by listening to the local draft before polishing, since a paid clip is spoken once and saved.
+
 ## Hosted voice (opt-in, paid)
 
-`tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks the deck through OpenRouter instead of the local voice. It sends the notes' text off the Mac and costs money, so use it only when the person asks for the polished version, after they approved the local draft. Run it with `--estimate` first and tell them the cost; the render is refused over `--max-cost` (default 1 dollar). The key is `OPENROUTER_API_KEY` in the environment; never print it. Delivery directions such as `[warm]` or `[curious]` in the notes go to Eleven v3 and v4 models and are removed for the local voice, transcript and captions; an unknown direction is refused before spending. `[pause]` and `[click]` are tts-axi's own. Clips are saved by model, voice and text, so re-running after an edit pays only for the changed steps.
+`tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks the deck through OpenRouter instead of the local voice. It sends the notes' text off the Mac and costs money, so use it only when the person asks for the polished version, after they approved the local draft. Run it with `--estimate` first and tell them the cost; the render is refused over `--max-cost` (default 1 dollar). The key is `OPENROUTER_API_KEY` in the environment; never print it. Clips are saved by model, voice and text, so re-running after an edit pays only for the changed steps. The saved clips are kept in `~/.tts-axi/cache/hosted` with no expiry and not rebuilt by `doctor --fix`; deleting that folder forgets them and the next hosted render pays for them again.
 
-Keep the approved notes untouched: the person chose a separate polished copy for the directions. Copy the deck to a new file (for example `slides-polished.md`), add the directions there, show them the difference, and run `--hosted` on that copy. tts-axi does not make the copy. The saved clips are the audio of the notes, kept in `~/.tts-axi/cache/hosted` with no expiry and not rebuilt by `doctor --fix`; deleting that folder forgets them and the next hosted render pays for them again.
+### From draft to polished version
+
+1. **Draft.** Render the notes with the local voice (`deck slides.md --slidev`). It is free and offline, and it removes every direction, so the draft never says a bracketed word.
+2. **Review.** The person watches it and fixes words and timing in `slides.md`. Do not add directions yet. Wait for their approval.
+3. **Annotate a copy.** The person chose a separate polished copy, so the approved notes stay untouched. Copy the deck to `slides-polished.md` (tts-axi does not make the copy), add directions to the notes there, and show the person the difference (`diff slides.md slides-polished.md`) so they review every direction before anything is paid for. Change no word, and keep every `[click]` and `[pause]` where it was. If the person later changes a word, change it in both files.
+4. **Estimate.** `tts-axi deck slides-polished.md --slidev --hosted <model> --voice <voice> --estimate` prints the characters, the saved clips and the cost. Give the person the figure and wait for their go-ahead.
+5. **Polish.** Run the same command without `--estimate`. Failure writes nothing; clips already paid for stay saved, so a retry pays only for the rest.
+
+### Writing directions, by model family
+
+A direction is a short bracketed word before the words it colours: `[warm] Welcome back.` `[pause]` and `[click]` are tts-axi's own, never a direction: `[pause 0.5s]` is exact silence and `[click]` is a Slidev click, whatever the model.
+
+| Family | What tts-axi does with directions | How to write |
+|---|---|---|
+| ElevenLabs Eleven v3, v4, v4 Turbo (`elevenlabs/eleven-v3`, `eleven-v4`, `eleven-v4-turbo`) | Sends them as written; the model acts on them. | Directions from the list below. |
+| ElevenLabs Flash v2.5, Multilingual v2 and the local Phonon voice | Removes them before speaking; the model has no tags. | Leave them out of notes for these, and carry emotion in the words: short sentences, a question, an exclamation. |
+| Any other model | Refused: tts-axi prepares text only for ElevenLabs models. | Do not use it. |
+
+The accepted directions: `angry`, `calm`, `cheerful`, `chuckles`, `clears throat`, `confident`, `crying`, `curious`, `excited`, `exhales`, `gasps`, `gentle`, `happy`, `hesitant`, `laughs`, `laughs harder`, `laughing`, `mischievously`, `nervous`, `proud`, `sad`, `sarcastic`, `serious`, `shouts`, `sighs`, `snorts`, `starts laughing`, `surprised`, `thoughtful`, `warm`, `whispering`, `whispers`, `wheezing`. Any other bracketed word is refused before anything is paid for; the refusal lists them.
+
+Use them sparingly, because a model that over-acts sounds worse than a plain read:
+
+- At most one direction for a sentence or two; many steps need none. A direction at the start of a click step sets its tone, and it carries over the sentences that follow.
+- Match the moment, not the slide: `[curious]` on a question, `[proud]` on a result, `[serious]` on a warning, `[calm]` to settle a technical passage.
+- Do not stack two (`[warm] [excited]`), contradict the words (`[sad]` on good news) or use a sound (`[laughs]`, `[sighs]`, `[gasps]`) more than once or twice in a talk.
+- Each click step is its own request and tone may not carry from one to the next, so open a step that must keep an earlier mood with the same direction.
+- Changing a direction changes the text, so that step is paid for again.
 
 ## Pacing defaults
 

@@ -110,16 +110,18 @@ func slidevLines(sd slidev.Deck, v voices.Voice) (lines []line, directions []str
 			}
 			for _, seg := range script.NotesScript(step) {
 				seg.Chapter = chapter
-				sent := seg.Text
+				// The deck's say: list changes how a word is spoken, by both
+				// the local and the hosted voice, never how it is captioned.
+				sent := script.ApplySay(seg.Text, sd.Say)
 				directions = append(directions, hosted.Directions(sent)...)
 				if !seg.IsPause() {
 					// Directions such as [warm] are for a hosted voice; a local
 					// voice would say the word, and captions must not show it.
-					if seg.Text = hosted.Strip(sent); seg.Text == "" {
+					if seg.Text = hosted.Strip(seg.Text); seg.Text == "" {
 						continue
 					}
 				}
-				lines = append(lines, line{Segment: seg, Voice: v, Sent: sent})
+				lines = append(lines, line{Segment: seg, Voice: v, Sent: sent, spoken: hosted.Strip(sent)})
 			}
 		}
 		chapter++

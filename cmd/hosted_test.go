@@ -481,3 +481,39 @@ func TestHostedRenderAcceptsARecordedElevenLabsReply(t *testing.T) {
 		t.Errorf("click cues %v, want one near %.3f s (the trimmed %.3f s plus the click lead)", cues, want, trimmed)
 	}
 }
+
+// Intent (slice 2: the say-as list applies to both voices): the local voice
+// and the hosted voice are given the respelled words, directions survive for
+// the hosted one, and captions and the transcript keep the words as written.
+func TestSayAsAppliesToBothVoicesButNotCaptions(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	deck := e.write("say.md", "---\nsay: {Slidev: slide dev}\n---\n\n# One\n\n<!-- [warm] Welcome to Slidev. [click] Slidev again. -->\n")
+
+	jobs := testutil.LogJobs(t)
+	e.run("deck", deck, "--slidev").ok(t)
+	var spoken []string
+	for _, j := range jobs() {
+		for _, it := range j.Items {
+			spoken = append(spoken, it.Text)
+		}
+	}
+	if got := strings.Join(spoken, "|"); got != "Welcome to slide dev.|slide dev again." {
+		t.Errorf("the local voice was given %q", got)
+	}
+
+	e.hostedRun(deck, "--out", filepath.Join(e.dir, "hosted-out")).ok(t)
+	var sent []string
+	for _, q := range srv.Requests() {
+		sent = append(sent, q.Text())
+	}
+	if got := strings.Join(sent, "|"); got != "[warm] Welcome to slide dev.|slide dev again." {
+		t.Errorf("the hosted voice was sent %q", got)
+	}
+	tr, err := os.ReadFile(filepath.Join(e.dir, "hosted-out", "transcript.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tr), "Welcome to Slidev.") || strings.Contains(string(tr), "slide dev") {
+		t.Errorf("the transcript does not keep the written words:\n%s", tr)
+	}
+}
