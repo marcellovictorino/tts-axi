@@ -85,7 +85,7 @@ delivery directions, recording to MP4 and sharing. The narration goes beside the
   writes nothing. Report a failure; do not retry in a loop.
 - The `engine` field says what spoke: `ane` (Neural Engine), `cpu`,
   `ptts-cpu` (Portuguese and French), or `hosted` (a paid OpenRouter voice,
-  only when the user asked for `deck --hosted`; the `model` field then
+  only when the user asked for `--hosted` on deck, say or render; the `model` field then
   names it). Never add `--hosted` on your own: it sends the text off the Mac and
   costs money. See the hosted voice section of
   [references/slidev.md](references/slidev.md). A `fallback` field says why the Neural

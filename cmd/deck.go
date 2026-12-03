@@ -235,7 +235,7 @@ notes (Eleven v3 and v4) does not receive the line.
 	c.Flags().StringVar(&hostedModel, "hosted", "", "speak with a paid OpenRouter model, for example elevenlabs/eleven-v4-turbo; sends the notes' text off this Mac")
 	c.Flags().Float64Var(&maxCost, "max-cost", 1, "with --hosted: refuse a render that would cost more than this many US dollars")
 	c.Flags().BoolVar(&estimateOnly, "estimate", false, "with --hosted: print the characters, saved clips and cost, and speak nothing")
-	c.Flags().StringArrayVar(&retake, "retake", nil, "with --hosted: speak this step again, whatever is saved, as slide.step (4.2 is slide 4's second step); repeatable")
+	c.Flags().StringArrayVar(&retake, "retake", nil, "with --hosted and --slidev: speak this step again, whatever is saved, as slide.step (4.2 is slide 4's second step); repeatable")
 	c.Flags().StringVarP(&outDir, "out", "o", "", "with --slidev: write the narration into this folder (default: <name>-narration beside the deck)")
 	completeSpeakFlags(c)
 	_ = c.RegisterFlagCompletionFunc("voice", completeVoices(a))

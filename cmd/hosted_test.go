@@ -651,3 +651,18 @@ func TestHostedPlainDeckRefusesAnUnknownDirectionBeforeSpend(t *testing.T) {
 		t.Errorf("%d requests for an unknown direction", n)
 	}
 }
+
+// Intent (the review: a plain deck's help must not send people to an option
+// they cannot use): --retake on a plain deck names steps, which only Slidev
+// decks have, so it is refused before any spend with a way forward.
+func TestHostedPlainDeckRefusesRetakeBeforeSpend(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	deck := e.write("plain.md", plainDeck)
+	r := e.run("deck", deck, "--hosted", turbo, "--voice", "lily", "--retake", "1.1").fails(t, 2, "applies to --slidev decks")
+	if !strings.Contains(r.out+r.err, "each slide is one clip") {
+		t.Errorf("no way forward in:\n%s%s", r.out, r.err)
+	}
+	if n := len(srv.Requests()); n != 0 || len(e.episodes()) != 0 {
+		t.Errorf("%d speech requests, %d episodes for a refused retake", n, len(e.episodes()))
+	}
+}
