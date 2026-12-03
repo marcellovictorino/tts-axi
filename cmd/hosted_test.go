@@ -659,10 +659,25 @@ func TestHostedPlainDeckRefusesRetakeBeforeSpend(t *testing.T) {
 	e, srv, _ := hostedEnv(t)
 	deck := e.write("plain.md", plainDeck)
 	r := e.run("deck", deck, "--hosted", turbo, "--voice", "lily", "--retake", "1.1").fails(t, 2, "applies to --slidev decks")
-	if !strings.Contains(r.out+r.err, "each slide is one clip") {
+	if !strings.Contains(r.out+r.err, "add --slidev for a Slidev deck") {
 		t.Errorf("no way forward in:\n%s%s", r.out, r.err)
 	}
 	if n := len(srv.Requests()); n != 0 || len(e.episodes()) != 0 {
 		t.Errorf("%d speech requests, %d episodes for a refused retake", n, len(e.episodes()))
+	}
+}
+
+// Intent (the review: advice follows the deck's format): a Slidev deck whose
+// notes hold only a pause has no spoken step, but it is still Slidev, so
+// --retake gets the shared missing-step error, not plain-deck advice.
+func TestHostedSlidevPauseOnlyRetakeKeepsTheStepError(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	deck := e.write("pause.md", "# One\n\n<!-- [pause 1s] -->\n")
+	r := e.run("deck", deck, "--slidev", "--hosted", turbo, "--voice", "lily", "--retake", "1.1").fails(t, 2, "is not a spoken step")
+	if strings.Contains(r.out+r.err, "add --slidev") {
+		t.Errorf("plain-deck advice for a Slidev deck:\n%s%s", r.out, r.err)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d speech requests", n)
 	}
 }

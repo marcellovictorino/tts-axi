@@ -129,6 +129,9 @@ notes (Eleven v3 and v4) does not receive the line.
 			// --speed is Phonon's duration_delta; a hosted voice paces itself, so
 			// a pace that would be silently dropped is refused instead. A
 			// speed set in config.toml is not a request and is simply unused.
+			if hostedModel != "" && !slidevMode && len(retake) > 0 {
+				return output.Usage([]string{"a plain deck has no steps: each slide is spoken as it is", "add --slidev for a Slidev deck, or drop --retake"}, "--retake applies to --slidev decks, which split a slide's notes into steps")
+			}
 			if hostedModel != "" && cmd.Flags().Changed("speed") {
 				return output.Usage([]string{"drop --speed: a hosted voice sets its own pace"}, "--speed does not apply to --hosted")
 			}

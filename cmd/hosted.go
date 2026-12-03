@@ -116,10 +116,6 @@ func (h *hostedRun) setRetakes(lines []line, specs []string) error {
 			valid = append(valid, fmt.Sprintf("%d.%d", ref.slide, ref.step))
 		}
 	}
-	if len(specs) > 0 && len(valid) == 0 {
-		return output.Usage([]string{"a plain deck has no steps: each slide is one clip", "to speak a slide again, edit its notes (changed text is paid for again) or delete its saved clip"},
-			"--retake applies to --slidev decks, which split a slide's notes into steps")
-	}
 	for _, spec := range specs {
 		sl, st, ok := strings.Cut(spec, ".")
 		n, err1 := strconv.Atoi(sl)
