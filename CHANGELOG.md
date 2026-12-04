@@ -6,6 +6,8 @@ All notable changes to tts-axi are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - Grok Voice (`x-ai/grok-voice-tts-1.0`) is available as an opt-in hosted voice; directions are stripped and delivery instructions are not sent.
