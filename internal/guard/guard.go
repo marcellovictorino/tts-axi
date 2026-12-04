@@ -66,6 +66,9 @@ type Limits struct {
 	// WarmupCritical is how long critical pressure may last while a cloned
 	// voice's model loads (see RunAfterWarmup) before the run is stopped.
 	WarmupCritical time.Duration
+	// ticks, when set, takes the place of the Interval ticker, so a test
+	// decides when each reading is taken.
+	ticks <-chan time.Time
 }
 
 // DefaultLimits are the agreed stops: swap growth over 256 MiB in a minute,
@@ -181,8 +184,12 @@ func RunAfterWarmup(ctx context.Context, s Sampler, lim Limits, base Sample, cmd
 	if warm != nil {
 		w.warming = true
 	}
-	tick := time.NewTicker(lim.Interval)
-	defer tick.Stop()
+	ticks := lim.ticks
+	if ticks == nil {
+		tick := time.NewTicker(lim.Interval)
+		defer tick.Stop()
+		ticks = tick.C
+	}
 	for {
 		select {
 		case <-done:
@@ -200,7 +207,7 @@ func RunAfterWarmup(ctx context.Context, s Sampler, lim Limits, base Sample, cmd
 			// A 3 GB model keeps a busy Mac at warning pressure while it
 			// speaks, so warning is tolerated; critical and swap growth stop.
 			w.floor = Warning
-		case <-tick.C:
+		case <-ticks:
 			smp, err := s.Sample()
 			if err != nil {
 				continue // a failed reading is not a reason to stop

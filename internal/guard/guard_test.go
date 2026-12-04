@@ -2,6 +2,7 @@ package guard_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -112,13 +113,18 @@ func (s *swapAt) Sample() (guard.Sample, error) {
 	return guard.Sample{Pressure: p, SwapUsedBytes: s.swap.Load()}, nil
 }
 
-// normalThenWarning reads normal pressure once and warning ever after.
-type normalThenWarning struct{ calls atomic.Int64 }
+// normalThenWarning reads normal pressure once, closing first, and warning
+// ever after.
+type normalThenWarning struct {
+	calls atomic.Int64
+	first chan struct{}
+}
 
 func (s *normalThenWarning) Sample() (guard.Sample, error) {
 	p := guard.Warning
 	if s.calls.Add(1) == 1 {
 		p = guard.Normal
+		close(s.first)
 	}
 	return guard.Sample{Pressure: p, SwapUsedBytes: 7 << 30}, nil
 }
@@ -225,13 +231,28 @@ func TestWarmupToleratesPressureFlickerButNotLastingCritical(t *testing.T) {
 	// critical is a stop.
 	warmed := make(chan struct{})
 	close(warmed)
-	// The restart takes the first reading, normal, so the warning readings
-	// after it are a rise only the floor lets through. The closed channel is
-	// ready at once and the first tick is 50 ms away, so the restart reads
-	// first.
-	slow := testutil.FastLimits
-	slow.Interval = 50 * time.Millisecond
-	if err := guard.RunAfterWarmup(context.Background(), &normalThenWarning{}, slow, base, exec.Command("sleep", "0.3"), warmed); err != nil {
+	// The test sends every tick, so the restart, which reads at once, takes
+	// the first reading, normal; the warning readings after it are a rise
+	// only the floor lets through. A tick is taken only by a run that has not
+	// stopped, and the long command ends only when the run is cancelled.
+	ticks := make(chan time.Time)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &normalThenWarning{first: make(chan struct{})}
+	errc := make(chan error, 1)
+	go func() {
+		errc <- guard.RunAfterWarmup(ctx, s, guard.WithTicks(testutil.FastLimits, ticks), base, exec.Command("sleep", "10"), warmed)
+	}()
+	<-s.first
+	for range 3 {
+		select {
+		case ticks <- time.Now():
+		case err := <-errc:
+			t.Fatalf("warning pressure after the warm-up stopped the run: %v", err)
+		}
+	}
+	cancel()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
 		t.Errorf("warning pressure after the warm-up stopped the run: %v", err)
 	}
 	// With an hour of warm-up tolerance, only the post-warm-up rule can stop

@@ -13,3 +13,9 @@ func NewWarmingWatcher(lim Limits, base Sample, at time.Time) *Watcher {
 	w.warming = true
 	return w
 }
+
+// WithTicks is lim with readings taken on ticks instead of every Interval.
+func WithTicks(lim Limits, ticks <-chan time.Time) Limits {
+	lim.ticks = ticks
+	return lim
+}
