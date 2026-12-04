@@ -144,6 +144,10 @@ func Prepare(model, text string) (string, error) {
 	return Strip(text), nil
 }
 
+// TakesLanguage says whether a model is told the clip's language, which is
+// what lets it speak a language the local voices cannot.
+func TakesLanguage(model string) bool { return strings.HasPrefix(model, "elevenlabs/") }
+
 // TakesInstructions says whether a model acts on a delivery line.
 func TakesInstructions(model string) bool {
 	p, err := PolicyFor(model)

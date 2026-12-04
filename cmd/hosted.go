@@ -351,9 +351,6 @@ func (hf *hostedFlags) build(cmd *cobra.Command, a *App, voice, lang string) (*h
 	if hf.model == "" {
 		return nil, nil
 	}
-	if err := checkLang(lang, hf.model, "lang"); err != nil {
-		return nil, err
-	}
 	return newHostedRun(a, hf.model, voice, lang, hf.maxCost, cmd.Flags().Changed("max-cost"))
 }
 

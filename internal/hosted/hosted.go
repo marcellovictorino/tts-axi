@@ -92,7 +92,7 @@ func (c Client) Speak(ctx context.Context, r Request) ([]byte, error) {
 	if r.Instructions != "" {
 		body["instructions"] = r.Instructions
 	}
-	if r.Lang != "" && strings.HasPrefix(r.Model, "elevenlabs/") {
+	if r.Lang != "" && TakesLanguage(r.Model) {
 		// ElevenLabs reads the language from this option; without it a
 		// non-English deck would be spoken with English rules.
 		body["provider"] = map[string]any{"options": map[string]any{"elevenlabs": map[string]any{"language_code": r.Lang}}}

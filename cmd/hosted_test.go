@@ -741,6 +741,7 @@ func TestItalianIsRefusedOffTheElevenLabsRoute(t *testing.T) {
 	e.run("say", "Ciao", "--hosted", "google/gemini-3.8-flash-tts", "--voice", "Kore", "--lang", "it").fails(t, 2, "valid languages: en, pt, fr, es, de")
 	e.write("it.md", "---\nlang: it\n---\n\nBuongiorno.\n")
 	e.run("render", filepath.Join(e.dir, "it.md")).fails(t, 2, "unknown lang")
+	e.run("say", "--file", e.write("front.md", "---\nlang: it\n---\n\nBuongiorno."), "--out", filepath.Join(e.dir, "x.mp3")).fails(t, 2, "valid languages: en, pt, fr, es, de")
 	e.run("say", "Ciao", "--hosted", turbo, "--voice", "george", "--lang", "xx").fails(t, 2, "valid languages: en, pt, fr, es, de, it")
 	if n := len(srv.Requests()) + len(jobs()); n != 0 {
 		t.Errorf("%d requests or helper jobs from refused runs", n)

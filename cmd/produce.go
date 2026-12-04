@@ -18,6 +18,7 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/config"
 	"github.com/marcellovictorino/tts-axi/internal/engine"
 	"github.com/marcellovictorino/tts-axi/internal/guard"
+	"github.com/marcellovictorino/tts-axi/internal/hosted"
 	"github.com/marcellovictorino/tts-axi/internal/library"
 	"github.com/marcellovictorino/tts-axi/internal/output"
 	"github.com/marcellovictorino/tts-axi/internal/script"
@@ -61,15 +62,12 @@ func (f *speakFlags) register(c *cobra.Command, withOut bool) {
 // voices.HostedOnly. Any other hosted model ignores the language, so it keeps
 // the local list rather than promise a language it would not honour.
 func checkLang(lang, hostedModel, what string) error {
-	ok := voices.IsLanguage(lang)
-	if strings.HasPrefix(hostedModel, "elevenlabs/") {
-		ok = voices.IsHostedLanguage(lang)
-	}
-	if ok {
+	takes := hosted.TakesLanguage(hostedModel)
+	if voices.IsLanguage(lang) || (takes && voices.IsHostedLanguage(lang)) {
 		return nil
 	}
 	valid := voices.Languages
-	if strings.HasPrefix(hostedModel, "elevenlabs/") {
+	if takes {
 		valid = append(append([]string{}, valid...), voices.HostedOnly...)
 	}
 	return output.Usage([]string{"valid languages: " + strings.Join(valid, ", ")}, "unknown %s %q", what, lang)
