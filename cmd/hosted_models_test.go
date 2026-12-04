@@ -14,7 +14,6 @@ import (
 const styledDeck = "---\ntitle: Talk\ndelivery: warm, unhurried\n---\n\n# One\n\n<!-- [warm] Welcome to the talk. [click] Twenty two of twenty two. -->\n\n---\ndelivery: brisk and punchy\n---\n\n# Two\n\n<!-- Second slide. -->\n"
 
 const (
-	fish   = "fish-audio/s2.1-pro"
 	gemini = "google/gemini-3.8-flash-tts"
 )
 
@@ -23,13 +22,13 @@ func (e *env) hostedWith(model, voice, deck string, extra ...string) result {
 }
 
 // Intent (TTS-20 slice 3: instruction-style models take a delivery style
-// line): Fish gets the text without directions and the slide's delivery line
+// line): Gemini gets the text without directions and the slide's delivery line
 // as instructions, the slide's own line winning over the deck's, and no
 // ElevenLabs-only option.
 func TestInstructionModelGetsTheSlidesDeliveryLine(t *testing.T) {
 	e, srv, _ := hostedEnv(t)
 	deck := e.write("talk.md", styledDeck)
-	e.hostedWith(fish, "some-voice", deck).ok(t)
+	e.hostedWith(gemini, "Kore", deck).ok(t)
 	type want struct{ text, instr string }
 	for i, w := range []want{
 		{"Welcome to the talk.", "warm, unhurried"},
@@ -37,8 +36,31 @@ func TestInstructionModelGetsTheSlidesDeliveryLine(t *testing.T) {
 		{"Second slide.", "brisk and punchy"},
 	} {
 		q := srv.Requests()[i]
-		if q.Text() != w.text || q.Body["instructions"] != w.instr || q.Body["provider"] != nil || q.Body["response_format"] != "mp3" {
+		if q.Text() != w.text || q.Body["instructions"] != w.instr || q.Body["provider"] != nil || q.Body["response_format"] != "wav" {
 			t.Errorf("request %d: %+v", i+1, q.Body)
+		}
+	}
+}
+
+// Intent (Grok Voice uses plain text, without delivery instructions).
+func TestGrokVoiceUsesPlainTextAndEstimatesCost(t *testing.T) {
+	e, srv, _ := hostedEnv(t)
+	deck := e.write("talk.md", styledDeck)
+	model := "x-ai/grok-voice-tts-1.0"
+	r := e.hostedWith(model, "ara", deck, "--estimate").ok(t)
+	t.Logf("estimate output:\n%s", r.out)
+	if !strings.Contains(r.out, "usd_per_million: \"15.0000\"") || !strings.Contains(r.out, "characters: 58") {
+		t.Errorf("unexpected estimate:\n%s", r.out)
+	}
+	e.hostedWith(model, "ara", deck).ok(t)
+	reqs := srv.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("got %d requests, want 3", len(reqs))
+	}
+	for i, text := range []string{"Welcome to the talk.", "Twenty two of twenty two.", "Second slide."} {
+		t.Logf("request %d: input=%q instructions=%v format=%v", i+1, reqs[i].Text(), reqs[i].Body["instructions"], reqs[i].Body["response_format"])
+		if reqs[i].Text() != text || reqs[i].Body["instructions"] != nil || reqs[i].Body["response_format"] != "mp3" {
+			t.Errorf("request %d: %+v", i+1, reqs[i].Body)
 		}
 	}
 }

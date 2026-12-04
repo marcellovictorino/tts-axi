@@ -43,6 +43,20 @@ func TestDirectionsFollowTheModel(t *testing.T) {
 	}
 }
 
+// Intent (Grok Voice uses plain text; Fish is no longer supported).
+func TestGrokRemovesDirectionsAndFishIsRefused(t *testing.T) {
+	model := "x-ai/grok-voice-tts-1.0"
+	if got, err := Prepare(model, "[warm] Hello there."); err != nil || got != "Hello there." {
+		t.Errorf("Grok: %q, %v", got, err)
+	}
+	if TakesInstructions(model) {
+		t.Error("Grok must not receive instructions")
+	}
+	if _, err := PolicyFor("fish-audio/s2.1-pro"); err == nil {
+		t.Error("Fish should be refused")
+	}
+}
+
 // Intent (cache): two clips differing in any one of model, voice, language or
 // text have different keys, including when the parts shift between fields.
 func TestKeySeparatesEveryPart(t *testing.T) {
@@ -59,11 +73,10 @@ func TestKeySeparatesEveryPart(t *testing.T) {
 }
 
 // Intent (TTS-20 slice 3: instruction-style models take a delivery line, not
-// inline directions): Gemini, OpenAI and Fish receive the text with
-// directions removed and are the models that take instructions; ElevenLabs
-// models are not.
+// inline directions): Gemini and OpenAI receive the text with
+// directions removed and take instructions; ElevenLabs and Grok do not.
 func TestInstructionModelsGetPlainTextAndTakeInstructions(t *testing.T) {
-	for _, m := range []string{"google/gemini-3.8-flash-tts", "openai/gpt-4o-mini-tts", "fish-audio/s2.1-pro"} {
+	for _, m := range []string{"google/gemini-3.8-flash-tts", "openai/gpt-4o-mini-tts"} {
 		if got, err := Prepare(m, "[warm] Hi there."); err != nil || got != "Hi there." {
 			t.Errorf("%s: %q, %v", m, got, err)
 		}
@@ -71,7 +84,7 @@ func TestInstructionModelsGetPlainTextAndTakeInstructions(t *testing.T) {
 			t.Errorf("%s should take instructions", m)
 		}
 	}
-	for _, m := range []string{"elevenlabs/eleven-v4-turbo", "elevenlabs/eleven-flash-v2.5"} {
+	for _, m := range []string{"elevenlabs/eleven-v4-turbo", "elevenlabs/eleven-flash-v2.5", "x-ai/grok-voice-tts-1.0"} {
 		if TakesInstructions(m) {
 			t.Errorf("%s should not take instructions", m)
 		}

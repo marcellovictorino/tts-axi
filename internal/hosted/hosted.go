@@ -223,8 +223,7 @@ func (c Cache) Put(key string, mp3 []byte) error {
 	return config.WriteFileAtomic(c.path(key), mp3, 0o644)
 }
 
-// Chars counts the characters OpenRouter bills for a clip: its text, and any
-// delivery instructions (Fish adds them to the text it bills).
+// Chars counts the characters in a clip's text and delivery instructions.
 func Chars(text, instructions string) int {
 	return utf8.RuneCountInString(text) + utf8.RuneCountInString(instructions)
 }

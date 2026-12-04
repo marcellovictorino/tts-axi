@@ -39,7 +39,7 @@ local one, for example --hosted elevenlabs/eleven-v4-turbo --voice george. It
 is opt-in per run: the text is sent to OpenRouter, using the key in
 OPENROUTER_API_KEY, and nothing falls back to it. [warm]-style directions in
 the text go to models that act on them (Eleven v3 and v4) and are removed for
-the rest. Models that take instructions (Gemini, OpenAI, Fish) are told how to
+the rest. Models that take instructions (Gemini, OpenAI) are told how to
 speak by --delivery "warm, unhurried". --estimate prints the cost without
 speaking; a render over --max-cost (default 1 dollar) is refused before
 anything is paid for. Clips are saved by model, voice, text and delivery, so a

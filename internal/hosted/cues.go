@@ -88,21 +88,24 @@ const (
 	Pass
 	// Instruct removes directions from the text, because the model would
 	// read them aloud, and sends the delivery line as its instructions
-	// (Gemini, OpenAI, Fish).
+	// (Gemini, OpenAI).
 	Instruct
 )
 
 // PolicyFor returns how a model treats directions, or an error for a model
 // tts-axi does not know how to prepare text for.
 func PolicyFor(model string) (Policy, error) {
-	for _, family := range []string{"google/", "openai/", "fish-audio/"} {
+	for _, family := range []string{"google/", "openai/"} {
 		if name, ok := strings.CutPrefix(model, family); ok && name != "" {
 			return Instruct, nil
 		}
 	}
+	if name, ok := strings.CutPrefix(model, "x-ai/"); ok && name != "" {
+		return Remove, nil
+	}
 	name, ok := strings.CutPrefix(model, "elevenlabs/")
 	if !ok || name == "" {
-		return Remove, fmt.Errorf("tts-axi prepares text only for ElevenLabs (elevenlabs/...), Google (google/...), OpenAI (openai/...) and Fish Audio (fish-audio/...) models, not %q", model)
+		return Remove, fmt.Errorf("tts-axi prepares text only for ElevenLabs (elevenlabs/...), Google (google/...), OpenAI (openai/...) and xAI (x-ai/...) models, not %q", model)
 	}
 	switch {
 	case strings.HasPrefix(name, "eleven-v3"), strings.HasPrefix(name, "eleven-v4"):

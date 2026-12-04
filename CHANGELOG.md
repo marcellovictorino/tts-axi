@@ -8,17 +8,19 @@ All notable changes to tts-axi are documented here. The format follows
 
 ### Added
 
+- Grok Voice (`x-ai/grok-voice-tts-1.0`) is available as an opt-in hosted voice; directions are stripped and delivery instructions are not sent.
 - `--hosted`, `--voice`, `--max-cost` and `--estimate` also work on a plain deck (no `--slidev`): each slide's notes are spoken through the hosted voice into its own `slides/slide-NN.mp3` and published to the library, with the same cost cap, estimate and saved-clip cache. `--speed` is now refused with `--hosted`, since a hosted voice sets its own pace. `[softly]` and `[playful]` join the accepted delivery directions.
 - A pronunciation list for Slidev decks. `say: {Slidev: slide dev, tts-axi: T T S axi}` in the deck's headmatter (inline, or as indented lines) respells words for both the local and the hosted voice; whole words only, ignoring case, never inside a `[direction]`, and slides, captions and the transcript keep the word as written.
 - The skill's Slidev reference gains the review flow for a polished version (local draft, approval, a separate annotated copy, estimate, render) and a guide to writing delivery directions per model family: which models act on them, the accepted list and how sparingly to use them.
 - A hosted voice for narrated Slidev decks, opt-in per run. `tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks each click step through OpenRouter's speech endpoint instead of the local voice, and the click times follow the hosted clips' real lengths. The key comes from `OPENROUTER_API_KEY`; the notes' text leaves the Mac only when `--hosted` is passed, and nothing falls back to it. `--estimate` prints the characters, saved clips and cost without speaking, `--max-cost` (default 1 dollar, or `max_cost` under `[hosted]` in `config.toml`) refuses a dearer render before anything is paid for, and every clip is saved under `~/.tts-axi/cache/hosted` by model, voice, language and text, so a repeat render, a retry after a failure or an edit to one step pays only for what changed. `doctor` reports whether the key is set.
 
-- Hosted models that take instructions (Gemini `google/...`, OpenAI `openai/...`, Fish `fish-audio/...`) are told how to speak by a `delivery:` line in a Slidev deck's headmatter, or in a slide's own frontmatter; the line is part of a clip's saved identity and its billed characters, and directions in the notes are removed for them. Gemini is asked for wav, which it requires, and its estimate is worked out from OpenRouter's token prices.
+- Hosted models that take instructions (Gemini `google/...`, OpenAI `openai/...`) are told how to speak by a `delivery:` line in a Slidev deck's headmatter, or in a slide's own frontmatter; the line is part of a clip's saved identity and its billed characters, and directions in the notes are removed for them. Gemini is asked for wav, which it requires, and its estimate is worked out from OpenRouter's token prices.
 - `say` and `render` take `--hosted`, `--voice`, `--max-cost` and `--estimate` like `deck`, plus `--delivery`; `render` names hosted voices with `--voice Speaker=voice`.
 - `deck --hosted --retake 4.2` speaks slide 4's second step again, whatever is saved, and replaces its saved clip.
 
 ### Changed
 
+- Fish Audio hosted models are no longer supported.
 - In a Slidev deck's notes, a bracketed delivery direction such as `[warm]` is now removed from the text the local voices speak and from the transcript and captions, where it used to be spoken aloud. A hosted Eleven v3 or v4 model receives the directions it knows; any other bracketed word is refused before spending.
 
 ## [0.4.0] - 2026-11-23
