@@ -682,3 +682,67 @@ func TestHostedSlidevPauseOnlyRetakeKeepsTheStepError(t *testing.T) {
 		t.Errorf("%d speech requests", n)
 	}
 }
+
+// Intent (the game's Italian neighbour: ElevenLabs speaks Italian, Phonon
+// does not): --lang it works with an ElevenLabs model on say, render and
+// deck, sends language_code it, and a second run is served from the cache.
+func TestHostedItalianIsSpokenAndCached(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	out := filepath.Join(e.dir, "ciao.mp3")
+	e.run("say", "Ciao a tutti.", "--hosted", turbo, "--voice", "george", "--lang", "it", "--out", out).ok(t)
+	e.write("it.md", "---\nlang: it\n---\n\nBuongiorno.\n")
+	e.run("render", filepath.Join(e.dir, "it.md"), "--hosted", turbo, "--voice", "george", "--out", filepath.Join(e.dir, "it.mp3")).ok(t)
+	e.hostedRun(deck, "--lang", "it").ok(t)
+	for i, q := range srv.Requests() {
+		opts, _ := q.Body["provider"].(map[string]any)["options"].(map[string]any)["elevenlabs"].(map[string]any)
+		if opts["language_code"] != "it" {
+			t.Errorf("request %d asked for language %v, want it", i+1, opts["language_code"])
+		}
+	}
+	if n := len(srv.Requests()); n != 6 {
+		t.Fatalf("%d requests, want 6 (1 say, 1 render, 4 deck clips)", n)
+	}
+	e.run("say", "Ciao a tutti.", "--hosted", turbo, "--voice", "george", "--lang", "it", "--out", out).ok(t)
+	e.hostedRun(deck, "--lang", "it").ok(t)
+	if n := len(srv.Requests()); n != 6 {
+		t.Errorf("repeating the Italian runs sent %d requests in all, want the cache to serve them", n)
+	}
+	// The same words in English are a different clip: the language is in the key.
+	e.run("say", "Ciao a tutti.", "--hosted", turbo, "--voice", "george", "--out", out).ok(t)
+	if n := len(srv.Requests()); n != 7 {
+		t.Errorf("the English run sent %d requests in all, want 7", n)
+	}
+}
+
+// Intent (estimate and cap unchanged): an Italian estimate speaks nothing and
+// an Italian run over --max-cost is refused before any request.
+func TestHostedItalianEstimateAndCap(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	r := e.hostedRun(deck, "--lang", "it", "--estimate").ok(t)
+	if !strings.Contains(r.out, "characters: 90") || !strings.Contains(r.out, "cost_usd: \"0.0036\"") {
+		t.Errorf("Italian estimate:\n%s", r.out)
+	}
+	e.hostedRun(deck, "--lang", "it", "--max-cost", "0.001").fails(t, 1, "over the --max-cost")
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests before the Italian estimate and the cap", n)
+	}
+}
+
+// Intent (the local voices keep refusing Italian; only ElevenLabs takes it):
+// Italian is a usage error without --hosted, with a model that ignores the
+// language, and in a local script's front matter; an unknown code is refused
+// with --hosted too. Nothing is sent and no helper runs.
+func TestItalianIsRefusedOffTheElevenLabsRoute(t *testing.T) {
+	e, srv, deck := hostedEnv(t)
+	jobs := testutil.LogJobs(t)
+	e.run("say", "Ciao", "--lang", "it").fails(t, 2, "valid languages: en, pt, fr, es, de")
+	e.run("deck", deck, "--slidev", "--lang", "it").fails(t, 2, "unknown --lang")
+	e.run("voices", "--lang", "it").fails(t, 2, "valid languages: en, pt, fr, es, de")
+	e.run("say", "Ciao", "--hosted", "google/gemini-3.8-flash-tts", "--voice", "Kore", "--lang", "it").fails(t, 2, "valid languages: en, pt, fr, es, de")
+	e.write("it.md", "---\nlang: it\n---\n\nBuongiorno.\n")
+	e.run("render", filepath.Join(e.dir, "it.md")).fails(t, 2, "unknown lang")
+	e.run("say", "Ciao", "--hosted", turbo, "--voice", "george", "--lang", "xx").fails(t, 2, "valid languages: en, pt, fr, es, de, it")
+	if n := len(srv.Requests()) + len(jobs()); n != 0 {
+		t.Errorf("%d requests or helper jobs from refused runs", n)
+	}
+}

@@ -48,6 +48,25 @@ func (v Voice) Model() string {
 // Languages are the supported language codes, in display order.
 var Languages = []string{"en", "pt", "fr", "es", "de"}
 
+// HostedOnly are languages the hosted ElevenLabs voices speak and Phonon does
+// not. They are accepted only with --hosted on an ElevenLabs model: the local
+// catalog has no voice for them.
+var HostedOnly = []string{"it"}
+
+// IsHostedLanguage reports whether ElevenLabs can be asked for code: a local
+// language or a hosted-only one.
+func IsHostedLanguage(code string) bool {
+	if IsLanguage(code) {
+		return true
+	}
+	for _, l := range HostedOnly {
+		if l == code {
+			return true
+		}
+	}
+	return false
+}
+
 // Defaults is the voice order per language: the first is the default voice,
 // the next ones go to the second, third... speaker of a script.
 var Defaults = map[string][]string{

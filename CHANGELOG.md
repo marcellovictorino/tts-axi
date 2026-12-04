@@ -6,6 +6,10 @@ All notable changes to tts-axi are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `--lang it` works with `--hosted` on an ElevenLabs model (`say`, `render` and `deck`): Italian is sent as the clip's language, and the estimate, `--max-cost` cap and saved-clip cache behave as for any language. The local voices still speak only English, Portuguese, French, Spanish and German and refuse Italian.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

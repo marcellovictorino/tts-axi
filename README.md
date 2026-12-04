@@ -151,7 +151,7 @@ Portuguese, French, Spanish and German use Gradium's [phonon-40m-multilingual](h
 
 `doctor --fix` merges Ollama's tensor files into `~/.tts-axi/models/phonon-40m-multilingual/`: `model.safetensors`, `default-voice.safetensors`, `config.json`, `tokenizer.json` and `LICENSE`. The voices come from Gradium's catalog, [phonon-voices](https://huggingface.co/gradium/phonon-voices), which is not gated. `TTS_AXI_MULTILINGUAL_MODEL` points tts-axi at another ptts model folder instead.
 
-The multilingual model itself speaks five languages: English, French, German, Portuguese (Brazil) and Spanish, and tts-axi uses it for all of them but English, which stays on the smaller Neural Engine model. Try `tts-axi say "Hola a todos" --lang es` or `tts-axi say "Guten Morgen" --lang de`.
+The multilingual model itself speaks five languages: English, French, German, Portuguese (Brazil) and Spanish, and tts-axi uses it for all of them but English, which stays on the smaller Neural Engine model. Try `tts-axi say "Hola a todos" --lang es` or `tts-axi say "Guten Morgen" --lang de`. Italian is available only through the hosted ElevenLabs voice: `tts-axi say "Buongiorno" --hosted elevenlabs/eleven-v4-turbo --voice george --lang it`.
 
 ## Memory
 

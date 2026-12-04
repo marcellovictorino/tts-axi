@@ -111,7 +111,7 @@ notes (Eleven v3 and v4) does not receive the line.
 			if err != nil {
 				return err
 			}
-			speed, format, err := f.resolve(a)
+			speed, format, err := f.resolve(a, hostedModel)
 			if err != nil {
 				return err
 			}
@@ -167,8 +167,8 @@ notes (Eleven v3 and v4) does not receive the line.
 				if lang == "" {
 					lang = "en"
 				}
-				if !voices.IsLanguage(lang) {
-					return output.Usage([]string{"valid languages: " + strings.Join(voices.Languages, ", ")}, "unknown lang %q", lang)
+				if err := checkLang(lang, hostedModel, "lang"); err != nil {
+					return err
 				}
 				if h, err = newHostedRun(a, hostedModel, voice, lang, maxCost, cmd.Flags().Changed("max-cost")); err != nil {
 					return err
@@ -186,8 +186,8 @@ notes (Eleven v3 and v4) does not receive the line.
 				if lang == "" {
 					lang = "en"
 				}
-				if !voices.IsLanguage(lang) {
-					return output.Usage([]string{"valid languages: " + strings.Join(voices.Languages, ", ")}, "unknown lang %q", lang)
+				if err := checkLang(lang, hostedModel, "lang"); err != nil {
+					return err
 				}
 				v, _ = voices.Find(a.voices.Default(lang))
 			}
