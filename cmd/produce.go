@@ -18,6 +18,7 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/config"
 	"github.com/marcellovictorino/tts-axi/internal/engine"
 	"github.com/marcellovictorino/tts-axi/internal/guard"
+	"github.com/marcellovictorino/tts-axi/internal/hosted"
 	"github.com/marcellovictorino/tts-axi/internal/library"
 	"github.com/marcellovictorino/tts-axi/internal/output"
 	"github.com/marcellovictorino/tts-axi/internal/script"
@@ -45,7 +46,7 @@ type speakFlags struct {
 }
 
 func (f *speakFlags) register(c *cobra.Command, withOut bool) {
-	c.Flags().StringVar(&f.lang, "lang", "", "language: en, pt, fr, es or de (default: from the voice or the front matter, else en)")
+	c.Flags().StringVar(&f.lang, "lang", "", "language: en, pt, fr, es or de; it too with --hosted on an ElevenLabs model (default: from the voice or the front matter, else en)")
 	c.Flags().StringVar(&f.speed, "speed", "", "Phonon duration_delta: 0 is the model's pace, positive is slower (default 0.15)")
 	c.Flags().StringVar(&f.engine, "engine", "auto", "auto (Neural Engine, CPU fallback) or cpu")
 	c.Flags().StringVar(&f.title, "title", "", "episode title (default: from the text)")
@@ -56,10 +57,28 @@ func (f *speakFlags) register(c *cobra.Command, withOut bool) {
 	}
 }
 
+// checkLang refuses a language the route cannot speak. The local voices speak
+// the five in voices.Languages; an ElevenLabs model also speaks
+// voices.HostedOnly. Any other hosted model ignores the language, so it keeps
+// the local list rather than promise a language it would not honour.
+func checkLang(lang, hostedModel, what string) error {
+	takes := hosted.TakesLanguage(hostedModel)
+	if voices.IsLanguage(lang) || (takes && voices.IsHostedLanguage(lang)) {
+		return nil
+	}
+	valid := voices.Languages
+	if takes {
+		valid = append(append([]string{}, valid...), voices.HostedOnly...)
+	}
+	return output.Usage([]string{"valid languages: " + strings.Join(valid, ", ")}, "unknown %s %q", what, lang)
+}
+
 // resolve checks the shared flags and returns the speed and audio format.
-func (f *speakFlags) resolve(a *App) (speed float64, format string, err error) {
-	if f.lang != "" && !voices.IsLanguage(f.lang) {
-		return 0, "", output.Usage([]string{"valid languages: " + strings.Join(voices.Languages, ", ")}, "unknown --lang %q", f.lang)
+func (f *speakFlags) resolve(a *App, hostedModel string) (speed float64, format string, err error) {
+	if f.lang != "" {
+		if err := checkLang(f.lang, hostedModel, "--lang"); err != nil {
+			return 0, "", err
+		}
 	}
 	if f.engine != "auto" && f.engine != "cpu" {
 		return 0, "", output.Usage([]string{"valid engines: auto, cpu"}, "unknown --engine %q", f.engine)

@@ -17,7 +17,6 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/engine"
 	"github.com/marcellovictorino/tts-axi/internal/hosted"
 	"github.com/marcellovictorino/tts-axi/internal/output"
-	"github.com/marcellovictorino/tts-axi/internal/voices"
 )
 
 // maxStep is the longest clip one click step may take; a longer reply is
@@ -351,9 +350,6 @@ func (hf *hostedFlags) check(cmd *cobra.Command) error {
 func (hf *hostedFlags) build(cmd *cobra.Command, a *App, voice, lang string) (*hostedRun, error) {
 	if hf.model == "" {
 		return nil, nil
-	}
-	if !voices.IsLanguage(lang) {
-		return nil, output.Usage([]string{"valid languages: " + strings.Join(voices.Languages, ", ")}, "unknown lang %q", lang)
 	}
 	return newHostedRun(a, hf.model, voice, lang, hf.maxCost, cmd.Flags().Changed("max-cost"))
 }

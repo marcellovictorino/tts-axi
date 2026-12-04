@@ -54,7 +54,7 @@ OpenRouter only when the flag is given.
 			if err != nil {
 				return err
 			}
-			speed, format, err := f.resolve(a)
+			speed, format, err := f.resolve(a, hf.model)
 			if err != nil {
 				return err
 			}
@@ -67,8 +67,8 @@ OpenRouter only when the flag is given.
 				return output.Usage(nil, "%v", err)
 			}
 			lang := firstNonEmpty(f.lang, sc.Lang, "en")
-			if !voices.IsLanguage(lang) {
-				return output.Usage([]string{"valid languages: " + strings.Join(voices.Languages, ", ")}, "unknown lang %q in the front matter", lang)
+			if err := checkLang(lang, hf.model, "lang"); err != nil {
+				return err
 			}
 			for k, v := range flagMap { // flags win over the front matter
 				sc.Voices[k] = v

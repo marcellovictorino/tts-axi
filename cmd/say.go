@@ -72,7 +72,7 @@ repeat run pays nothing.
 			default:
 				return output.Usage([]string{`tts-axi say "Hello"`, "tts-axi say --file notes.md", "echo Hello | tts-axi say -"}, "nothing to say: give text, --file or -")
 			}
-			speed, format, err := f.resolve(a)
+			speed, format, err := f.resolve(a, hf.model)
 			if err != nil {
 				return err
 			}
@@ -84,6 +84,11 @@ repeat run pays nothing.
 				return err
 			}
 			lang := firstNonEmpty(f.lang, sc.Lang)
+			if lang != "" {
+				if err := checkLang(lang, hf.model, "lang"); err != nil {
+					return err
+				}
+			}
 			var v voices.Voice
 			var h *hostedRun
 			if hf.model != "" {
