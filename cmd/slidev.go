@@ -111,23 +111,35 @@ func slidevLines(sd slidev.Deck, v voices.Voice) (lines []line, directions []str
 			}
 			for _, seg := range script.NotesScript(step) {
 				seg.Chapter = chapter
-				// The deck's say: list changes how a word is spoken, by both
-				// the local and the hosted voice, never how it is captioned.
-				sent := script.ApplySay(seg.Text, sd.Say)
-				directions = append(directions, hosted.Directions(sent)...)
-				if !seg.IsPause() {
-					// Directions such as [warm] are for a hosted voice; a local
-					// voice would say the word, and captions must not show it.
-					if seg.Text = hosted.Strip(seg.Text); seg.Text == "" {
-						continue
-					}
+				l, dirs, ok := directedLine(seg, v, sd.Say)
+				directions = append(directions, dirs...)
+				if ok {
+					l.Instr, l.step = delivery, k+1
+					lines = append(lines, l)
 				}
-				lines = append(lines, line{Segment: seg, Voice: v, Sent: sent, spoken: hosted.Strip(sent), Instr: delivery, step: k + 1})
 			}
 		}
 		chapter++
 	}
 	return lines, directions
+}
+
+// directedLine makes a spoken line from a segment whose text may carry
+// delivery directions such as [warm]. Directions are for a hosted voice; a
+// local voice would say the word, and captions must not show it, so Text has
+// them removed and Sent keeps them. The deck's say: list (nil for a plain
+// deck) changes how a word is spoken, never how it is captioned. ok is false
+// for a line that held only directions: nothing is spoken, but its directions
+// are still returned so a typo there is checked before any spend.
+func directedLine(seg script.Segment, v voices.Voice, say map[string]string) (l line, directions []string, ok bool) {
+	sent := script.ApplySay(seg.Text, say)
+	directions = hosted.Directions(sent)
+	if !seg.IsPause() {
+		if seg.Text = hosted.Strip(seg.Text); seg.Text == "" {
+			return line{}, directions, false
+		}
+	}
+	return line{Segment: seg, Voice: v, Sent: sent, spoken: hosted.Strip(sent)}, directions, true
 }
 
 // finishSlidev writes the narrated deck folder into the staged episode and,

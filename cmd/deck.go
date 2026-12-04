@@ -71,25 +71,28 @@ way slidev does: record only decks you trust.
   tts-axi deck talk.md --images exported-pngs/ --voice Bryony
   tts-axi deck slides.md --slidev --video
 
---hosted <model> speaks a Slidev deck with a paid voice through OpenRouter
+--hosted <model> speaks a deck, plain or Slidev, with a paid voice through OpenRouter
 instead of the local voice, for example
 --hosted elevenlabs/eleven-v4-turbo --voice george. It is opt-in per run:
 the notes' text is sent to OpenRouter, using the key in OPENROUTER_API_KEY,
 and nothing falls back to it. Delivery directions in the notes, such as
 [warm], are sent to models that act on them (Eleven v3 and v4) and removed
-for the rest, for the local voice, and from captions. --estimate prints the
+for the rest and from captions. A local plain deck speaks its notes as
+written, brackets included; a Slidev deck's local voice does not say them.
+[click] markers, say: and delivery: are Slidev only. --estimate prints the
 characters, saved clips and cost without speaking; a render whose cost is
 over --max-cost (default 1 dollar) is refused before anything is paid for.
 Each clip is saved by model, voice, language and text, so a repeat render
-or a retry pays only for clips that changed. --retake 4.2 speaks slide 4's
-second step again (step 1 plays when the slide opens) and replaces its saved
-clip, for a take you did not like; the other clips stay as they are.
+or a retry pays only for clips that changed. In a --slidev deck,
+--retake 4.2 speaks slide 4's second step again (step 1 plays when the slide
+opens) and replaces its saved clip, for a take you did not like; the other
+clips stay as they are. A plain deck has no steps and refuses --retake.
 
-Models that take instructions (Gemini google/..., OpenAI openai/..., Fish
-fish-audio/...) are told how to say each slide by a delivery line: put
-delivery: warm, unhurried in the deck's first frontmatter for every slide, or
-in a slide's own frontmatter to change it there. [direction] words in the
-notes are removed for these models. A model that takes directions in the
+In a --slidev deck, models that take instructions (Gemini google/..., OpenAI
+openai/..., Fish fish-audio/...) are told how to say each slide by a delivery
+line: put delivery: warm, unhurried in the deck's first frontmatter for every
+slide, or in a slide's own frontmatter to change it there (a plain deck
+ignores it). [direction] words in the notes are removed for these models. A model that takes directions in the
 notes (Eleven v3 and v4) does not receive the line.
 
   tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george --estimate`,
@@ -124,8 +127,14 @@ notes (Eleven v3 and v4) does not receive the line.
 			if hostedModel == "" && len(retake) > 0 {
 				return output.Usage([]string{"add --hosted <model>, or drop --retake"}, "--retake applies to --hosted")
 			}
-			if hostedModel != "" && !slidevMode {
-				return output.Usage([]string{"add --slidev, or drop --hosted"}, "--hosted applies to --slidev decks")
+			// --speed is Phonon's duration_delta; a hosted voice paces itself, so
+			// a pace that would be silently dropped is refused instead. A
+			// speed set in config.toml is not a request and is simply unused.
+			if hostedModel != "" && !slidevMode && len(retake) > 0 {
+				return output.Usage([]string{"a plain deck has no steps: each slide is spoken as it is", "add --slidev for a Slidev deck, or drop --retake"}, "--retake applies to --slidev decks, which split a slide's notes into steps")
+			}
+			if hostedModel != "" && cmd.Flags().Changed("speed") {
+				return output.Usage([]string{"drop --speed: a hosted voice sets its own pace"}, "--speed does not apply to --hosted")
 			}
 			var sd slidev.Deck
 			var d script.Deck
@@ -183,29 +192,41 @@ notes (Eleven v3 and v4) does not receive the line.
 				v, _ = voices.Find(a.voices.Default(lang))
 			}
 			title := firstNonEmpty(f.title, d.Title)
-			if slidevMode {
-				lines, directions := slidevLines(sd, v)
-				if h != nil {
-					if err := h.setRetakes(lines, retake); err != nil {
-						return err
-					}
-					if done, err := h.preflight(cmd.Context(), lines, directions, estimateOnly); done || err != nil {
-						return err
-					}
-				}
-				return produceDeck(cmd, a, &f, title, d, lines, nil, speed, format, silent, outDir, h,
-					func(ctx context.Context, s *session, staged string, l deckLayout) (output.Obj, error) {
-						return finishSlidev(ctx, a, s, staged, filepath.Dir(args[0]), sd, lines, l, video)
-					})
-			}
 			var lines []line
-			for i, s := range d.Slides {
-				for _, seg := range script.NotesScript(s.Notes) {
-					seg.Chapter = i
-					lines = append(lines, line{Segment: seg, Voice: v})
+			var directions []string
+			var finish deckFinish
+			if slidevMode {
+				lines, directions = slidevLines(sd, v)
+				finish = func(ctx context.Context, s *session, staged string, l deckLayout) (output.Obj, error) {
+					return finishSlidev(ctx, a, s, staged, filepath.Dir(args[0]), sd, lines, l, video)
+				}
+			} else {
+				for i, s := range d.Slides {
+					for _, seg := range script.NotesScript(s.Notes) {
+						seg.Chapter = i
+						if h == nil {
+							// A local plain deck speaks its notes as written: a
+							// bracketed word such as [Appendix] is text there.
+							lines = append(lines, line{Segment: seg, Voice: v})
+							continue
+						}
+						l, dirs, ok := directedLine(seg, v, nil)
+						directions = append(directions, dirs...)
+						if ok {
+							lines = append(lines, l)
+						}
+					}
 				}
 			}
-			return produceDeck(cmd, a, &f, title, d, lines, pictures, speed, format, silent, "", nil, nil)
+			if h != nil {
+				if err := h.setRetakes(lines, retake); err != nil {
+					return err
+				}
+				if done, err := h.preflight(cmd.Context(), lines, directions, estimateOnly); done || err != nil {
+					return err
+				}
+			}
+			return produceDeck(cmd, a, &f, title, d, lines, pictures, speed, format, silent, outDir, h, finish)
 		},
 	}
 	f.register(c, false)
@@ -215,10 +236,10 @@ notes (Eleven v3 and v4) does not receive the line.
 	c.Flags().DurationVar(&silent, "silent", 4*time.Second, "how long a slide without notes stays up")
 	c.Flags().BoolVar(&slidevMode, "slidev", false, "narrate a Slidev deck: split notes at [click], write the cues into a copy with the narration layer")
 	c.Flags().BoolVar(&video, "video", false, "with --slidev (implied): also record deck.mp4, chapters.txt and captions.srt")
-	c.Flags().StringVar(&hostedModel, "hosted", "", "with --slidev: speak with a paid OpenRouter model, for example elevenlabs/eleven-v4-turbo; sends the notes' text off this Mac")
+	c.Flags().StringVar(&hostedModel, "hosted", "", "speak with a paid OpenRouter model, for example elevenlabs/eleven-v4-turbo; sends the notes' text off this Mac")
 	c.Flags().Float64Var(&maxCost, "max-cost", 1, "with --hosted: refuse a render that would cost more than this many US dollars")
 	c.Flags().BoolVar(&estimateOnly, "estimate", false, "with --hosted: print the characters, saved clips and cost, and speak nothing")
-	c.Flags().StringArrayVar(&retake, "retake", nil, "with --hosted: speak this step again, whatever is saved, as slide.step (4.2 is slide 4's second step); repeatable")
+	c.Flags().StringArrayVar(&retake, "retake", nil, "with --hosted and --slidev: speak this step again, whatever is saved, as slide.step (4.2 is slide 4's second step); repeatable")
 	c.Flags().StringVarP(&outDir, "out", "o", "", "with --slidev: write the narration into this folder (default: <name>-narration beside the deck)")
 	completeSpeakFlags(c)
 	_ = c.RegisterFlagCompletionFunc("voice", completeVoices(a))

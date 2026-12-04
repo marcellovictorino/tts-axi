@@ -254,12 +254,12 @@ func libraryStatus(a *App) (string, string, string) {
 	return "library", "ok", dir + " (created on the first render)"
 }
 
-// hostedStatus says whether the key for deck --hosted is set. It never
+// hostedStatus says whether the key for --hosted (deck, say and render) is set. It never
 // reads the key's value into the output.
 func hostedStatus() (string, string, string) {
 	const name = "hosted voice"
 	if os.Getenv(hosted.KeyEnv) != "" {
-		return name, "ok", hosted.KeyEnv + " is set; deck --slidev --hosted sends text to OpenRouter only when you pass it"
+		return name, "ok", hosted.KeyEnv + " is set; deck, say and render send text to OpenRouter only when you pass --hosted"
 	}
-	return name, "ok", hosted.KeyEnv + " is not set; optional: only deck --slidev --hosted needs it, and the local voices never do"
+	return name, "ok", hosted.KeyEnv + " is not set; optional: only --hosted (deck, say, render) needs it, and the local voices never do"
 }

@@ -9,8 +9,9 @@ import (
 
 // A direction is a short bracketed word or phrase that tells an expressive
 // voice how to say what follows: [warm], [laughs softly]. tts-axi's own
-// [pause] and [click] markers are parsed before text reaches this file, so a
-// bracket seen here is always a direction. Digits are excluded so that a
+// [pause] marker, and in a Slidev deck [click], are parsed before text reaches
+// this file, so a bracket seen here is a direction; in a plain deck a [click]
+// is not parsed and is refused as an unknown direction. Digits are excluded so that a
 // citation such as [1] is left alone.
 var directionRE = regexp.MustCompile(`\[\s*(\p{L}[\p{L} '’-]*?)\s*\]`)
 
@@ -58,8 +59,8 @@ func init() {
 	for _, d := range []string{
 		"angry", "calm", "cheerful", "chuckles", "clears throat", "confident", "crying", "curious",
 		"excited", "exhales", "gasps", "gentle", "happy", "hesitant", "laughs", "laughs harder",
-		"laughing", "mischievously", "nervous", "proud", "sad", "sarcastic", "serious", "shouts",
-		"sighs", "snorts", "starts laughing", "surprised", "thoughtful", "warm", "whispering",
+		"laughing", "mischievously", "nervous", "playful", "proud", "sad", "sarcastic", "serious", "shouts",
+		"sighs", "snorts", "softly", "starts laughing", "surprised", "thoughtful", "warm", "whispering",
 		"whispers", "wheezing",
 	} {
 		known[d] = true

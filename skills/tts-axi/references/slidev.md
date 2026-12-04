@@ -123,7 +123,7 @@ Both the local and the hosted voice say the respelled form; slides, captions and
 
 ## Hosted voice (opt-in, paid)
 
-`tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks the deck through OpenRouter instead of the local voice. It sends the notes' text off the Mac and costs money, so use it only when the person asks for the polished version, after they approved the local draft. Run it with `--estimate` first and tell them the cost; the render is refused over `--max-cost` (default 1 dollar). The key is `OPENROUTER_API_KEY` in the environment; never print it. Clips are saved by model, voice and text, so re-running after an edit pays only for the changed steps. The saved clips are kept in `~/.tts-axi/cache/hosted` with no expiry and not rebuilt by `doctor --fix`; deleting that folder forgets them and the next hosted render pays for them again.
+`tts-axi deck slides.md --slidev --hosted elevenlabs/eleven-v4-turbo --voice george` speaks the deck through OpenRouter instead of the local voice. It sends the notes' text off the Mac and costs money, so use it only when the person asks for the polished version, after they approved the local draft. Run it with `--estimate` first and tell them the cost; the render is refused over `--max-cost` (default 1 dollar). The key is `OPENROUTER_API_KEY` in the environment; never print it. `--hosted` also works on a plain deck (no `--slidev`), keeping one clip per slide in the library; `--speed` is refused with it. `[softly]` and `[playful]` are accepted directions. Clips are saved by model, voice and text, so re-running after an edit pays only for the changed steps. The saved clips are kept in `~/.tts-axi/cache/hosted` with no expiry and not rebuilt by `doctor --fix`; deleting that folder forgets them and the next hosted render pays for them again.
 
 ### From draft to polished version
 
@@ -141,10 +141,10 @@ A direction is a short bracketed word before the words it colours: `[warm] Welco
 |---|---|---|
 | ElevenLabs Eleven v3, v4, v4 Turbo (`elevenlabs/eleven-v3`, `eleven-v4`, `eleven-v4-turbo`) | Sends them as written; the model acts on them. | Directions from the list below. |
 | ElevenLabs Flash v2.5, Multilingual v2 and the local Phonon voice | Removes them before speaking; the model has no tags. | Leave them out of notes for these, and carry emotion in the words: short sentences, a question, an exclamation. |
-| Gemini, OpenAI and Fish (`google/...`, `openai/...`, `fish-audio/...`) | Removes them from the text and sends the slide's `delivery:` line as the model's instructions. | Write the style once as `delivery:` in the deck's first frontmatter, or in a slide's own frontmatter; see below. |
+| Gemini, OpenAI and Fish (`google/...`, `openai/...`, `fish-audio/...`) | Removes them from the text and sends the slide's `delivery:` line as the model's instructions. | In a Slidev deck, write the style once as `delivery:` in the deck's first frontmatter, or in a slide's own frontmatter; see below. A plain deck takes none. |
 | Any other model | Refused: tts-axi prepares text only for the families above. | Do not use it. |
 
-The accepted directions: `angry`, `calm`, `cheerful`, `chuckles`, `clears throat`, `confident`, `crying`, `curious`, `excited`, `exhales`, `gasps`, `gentle`, `happy`, `hesitant`, `laughs`, `laughs harder`, `laughing`, `mischievously`, `nervous`, `proud`, `sad`, `sarcastic`, `serious`, `shouts`, `sighs`, `snorts`, `starts laughing`, `surprised`, `thoughtful`, `warm`, `whispering`, `whispers`, `wheezing`. Any other bracketed word is refused before anything is paid for; the refusal lists them.
+The accepted directions: `angry`, `calm`, `cheerful`, `chuckles`, `clears throat`, `confident`, `crying`, `curious`, `excited`, `exhales`, `gasps`, `gentle`, `happy`, `hesitant`, `laughs`, `laughs harder`, `laughing`, `mischievously`, `nervous`, `playful`, `proud`, `sad`, `sarcastic`, `serious`, `shouts`, `sighs`, `snorts`, `softly`, `starts laughing`, `surprised`, `thoughtful`, `warm`, `whispering`, `whispers`, `wheezing`. Any other bracketed word is refused before anything is paid for; the refusal lists them.
 
 Use them sparingly, because a model that over-acts sounds worse than a plain read:
 
@@ -154,7 +154,7 @@ Use them sparingly, because a model that over-acts sounds worse than a plain rea
 - Each click step is its own request and tone may not carry from one to the next, so open a step that must keep an earlier mood with the same direction.
 - Changing a direction changes the text, so that step is paid for again.
 
-Models that take instructions (`google/...` Gemini, `openai/...`, `fish-audio/...`) are told how to speak by a delivery line instead of inline directions: `delivery: warm, unhurried` in the deck's first frontmatter, or in a slide's own frontmatter to change it there. Directions in the notes are removed for them, and Eleven models do not receive the line (a note on stderr says so). To redo one step the person did not like, run the same command with `--retake 4.2` (slide 4, second step; step 1 plays when the slide opens): it requests only that step and replaces its saved clip, so it costs one step's characters (`--estimate` shows it). `say` and `render` take `--hosted` the same way, with the same asks-first rule.
+Models that take instructions (`google/...` Gemini, `openai/...`, `fish-audio/...`) are told how to speak by a delivery line instead of inline directions: in a Slidev deck, `delivery: warm, unhurried` in the deck's first frontmatter, or in a slide's own frontmatter to change it there (a plain deck ignores it). Directions in the notes are removed for them, and Eleven models do not receive the line (a note on stderr says so). To redo one step of a Slidev deck the person did not like, run the same command with `--retake 4.2` (slide 4, second step; step 1 plays when the slide opens): it requests only that step and replaces its saved clip, so it costs one step's characters (`--estimate` shows it). `say` and `render` take `--hosted` the same way, with the same asks-first rule.
 
 ## Pacing defaults
 
