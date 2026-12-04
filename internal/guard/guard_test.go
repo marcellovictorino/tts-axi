@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -161,42 +162,71 @@ func TestSwapGrowthIsMeasuredFromAfterTheLoad(t *testing.T) {
 // stop at once.
 func TestWarmupToleratesPressureFlickerButNotLastingCritical(t *testing.T) {
 	base := guard.Sample{Pressure: guard.Normal, SwapUsedBytes: 7 << 30}
-	// warming is a run whose warm-up never ends: levels[i] holds from the
-	// i-th 50 ms step on.
-	warming := func(levels ...int64) error {
+	// How long critical lasts is judged on the readings' own timestamps, so a
+	// stalled scheduler cannot turn a flicker into a lasting critical or the
+	// reverse. firstStop feeds a warming watcher (WarmupCritical 100 ms) one
+	// reading every 10 ms, levels[i] at (i+1)*10 ms, and says when it stops.
+	start := time.UnixMilli(0)
+	firstStop := func(levels ...int) (time.Duration, string) {
+		w := guard.NewWarmingWatcher(testutil.FastLimits, base, start)
+		for i, l := range levels {
+			at := time.Duration(i+1) * 10 * time.Millisecond
+			if r := w.Check(guard.Sample{Pressure: l, SwapUsedBytes: base.SwapUsedBytes}, start.Add(at)); r != "" {
+				return at, r
+			}
+		}
+		return 0, ""
+	}
+	critical := func(n int) []int { return slices.Repeat([]int{guard.Critical}, n) }
+	if at, r := firstStop(slices.Repeat([]int{guard.Warning}, 50)...); r != "" {
+		t.Errorf("warning during the warm-up stopped the run at %s: %s", at, r)
+	}
+	// Two 90 ms critical spells split by one warning reading: each is a
+	// flicker, though together they span 200 ms.
+	if at, r := firstStop(slices.Concat(critical(10), []int{guard.Warning}, critical(10))...); r != "" {
+		t.Errorf("a critical flicker during the warm-up stopped the run at %s: %s", at, r)
+	}
+	// Critical from 10 ms on has lasted 100 ms at the 110 ms reading.
+	at, r := firstStop(critical(30)...)
+	if at != 110*time.Millisecond || r != "memory pressure stayed critical for 100ms while the model loaded" {
+		t.Errorf("lasting critical pressure should stop the run at 110ms, got %s: %q", at, r)
+	}
+
+	// The run itself starts in warm-up mode until its channel closes. These
+	// readings hold for the whole run, so only the verdict depends on the
+	// mode, never on when a reading changes. Plain Run would stop on the
+	// warning rise; the warming run lets it through.
+	steady := func(level int64) *swapAt {
 		s := &swapAt{}
 		s.swap.Store(7 << 30)
-		go func() {
-			for _, l := range levels {
-				time.Sleep(50 * time.Millisecond)
-				s.pressure.Store(l)
-			}
-		}()
-		return guard.RunAfterWarmup(context.Background(), s, testutil.FastLimits, base, exec.Command("sleep", "0.5"), make(chan struct{}))
+		s.pressure.Store(level)
+		return s
 	}
-	if err := warming(guard.Warning); err != nil {
-		t.Errorf("a rise to warning during the warm-up stopped the run: %v", err)
+	if err := guard.RunAfterWarmup(context.Background(), steady(guard.Warning), testutil.FastLimits, base, exec.Command("sleep", "0.3"), make(chan struct{})); err != nil {
+		t.Errorf("warning during the warm-up stopped the run: %v", err)
 	}
-	if err := warming(guard.Critical, guard.Warning); err != nil {
-		t.Errorf("a critical flicker during the warm-up stopped the run: %v", err)
-	}
-	if err := warming(guard.Critical); !guard.IsStop(err) {
+	// The long command ends only when the guard stops it.
+	err := guard.RunAfterWarmup(context.Background(), steady(guard.Critical), testutil.FastLimits, base, exec.Command("sleep", "10"), make(chan struct{}))
+	if !guard.IsStop(err) || !strings.Contains(err.Error(), "stayed critical") {
 		t.Errorf("lasting critical pressure during the warm-up should stop the run, got %v", err)
 	}
 	// After the warm-up (channel already closed) warning is tolerated and
 	// critical is a stop.
-	run := func(level int64) error {
-		s := &swapAt{}
-		s.swap.Store(7 << 30)
-		done := make(chan struct{})
-		close(done)
-		go func() { time.Sleep(50 * time.Millisecond); s.pressure.Store(level) }()
-		return guard.RunAfterWarmup(context.Background(), s, testutil.FastLimits, base, exec.Command("sleep", "0.3"), done)
-	}
-	if err := run(guard.Warning); err != nil {
+	warmed := make(chan struct{})
+	close(warmed)
+	// Warning arrives after the restart has read normal, so it is a rise the
+	// floor lets through; if the restart reads it late, it is no rise at all.
+	s := steady(0)
+	go func() { time.Sleep(50 * time.Millisecond); s.pressure.Store(guard.Warning) }()
+	if err := guard.RunAfterWarmup(context.Background(), s, testutil.FastLimits, base, exec.Command("sleep", "0.3"), warmed); err != nil {
 		t.Errorf("warning pressure after the warm-up stopped the run: %v", err)
 	}
-	if err := run(guard.Critical); !guard.IsStop(err) {
+	// With an hour of warm-up tolerance, only the post-warm-up rule can stop
+	// this run.
+	patient := testutil.FastLimits
+	patient.WarmupCritical = time.Hour
+	err = guard.RunAfterWarmup(context.Background(), steady(guard.Critical), patient, base, exec.Command("sleep", "10"), warmed)
+	if !guard.IsStop(err) || err.Error() != "stopped to protect memory: memory pressure is critical" {
 		t.Errorf("critical pressure after the warm-up should stop the run, got %v", err)
 	}
 }
