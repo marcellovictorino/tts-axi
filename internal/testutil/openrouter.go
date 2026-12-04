@@ -63,14 +63,14 @@ func (o *OpenRouter) SetRawReply(s string) { o.mu.Lock(); o.rawReply = s; o.mu.U
 func (o *OpenRouter) ModelRequests() int { o.mu.Lock(); defer o.mu.Unlock(); return o.models }
 
 // openRouterPrices are the prompt and completion prices as OpenRouter lists
-// them. ElevenLabs and Fish are priced per character of input ($40 per
-// million for the Turbo and Flash models, $80 for v4, $15 for Fish) with no
+// them. ElevenLabs and Grok are priced per character of input ($40 per
+// million for the Turbo and Flash models, $80 for v4, $15 for Grok) with no
 // completion price; Gemini is priced per token of input and of audio output.
 var openRouterPrices = map[string][2]string{
 	"elevenlabs/eleven-v4-turbo":   {"0.00004", "0"},
 	"elevenlabs/eleven-v4":         {"0.00008", "0"},
 	"elevenlabs/eleven-flash-v2.5": {"0.00004", "0"},
-	"fish-audio/s2.1-pro":          {"0.000015", "0"},
+	"x-ai/grok-voice-tts-1.0":      {"0.000015", "0"},
 	"google/gemini-3.8-flash-tts":  {"0.0000005", "0.000009"},
 	// A catalogue entry whose price would defeat a cost cap.
 	"elevenlabs/eleven-nan-price": {"NaN", "0"},

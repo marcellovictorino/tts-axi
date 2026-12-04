@@ -89,7 +89,7 @@ opens) and replaces its saved clip, for a take you did not like; the other
 clips stay as they are. A plain deck has no steps and refuses --retake.
 
 In a --slidev deck, models that take instructions (Gemini google/..., OpenAI
-openai/..., Fish fish-audio/...) are told how to say each slide by a delivery
+openai/...) are told how to say each slide by a delivery
 line: put delivery: warm, unhurried in the deck's first frontmatter for every
 slide, or in a slide's own frontmatter to change it there (a plain deck
 ignores it). [direction] words in the notes are removed for these models. A model that takes directions in the

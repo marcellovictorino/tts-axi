@@ -336,7 +336,7 @@ func (hf *hostedFlags) register(c *cobra.Command) {
 	c.Flags().StringVar(&hf.model, "hosted", "", "speak with a paid OpenRouter model, for example elevenlabs/eleven-v4-turbo; sends the text off this Mac")
 	c.Flags().Float64Var(&hf.maxCost, "max-cost", 1, "with --hosted: refuse a render that would cost more than this many US dollars")
 	c.Flags().BoolVar(&hf.estimate, "estimate", false, "with --hosted: print the characters, saved clips and cost, and speak nothing")
-	c.Flags().StringVar(&hf.delivery, "delivery", "", "with --hosted: how a model that takes instructions (Gemini, OpenAI, Fish) should say the text, for example \"warm, unhurried\"")
+	c.Flags().StringVar(&hf.delivery, "delivery", "", "with --hosted: how a model that takes instructions (Gemini, OpenAI) should say the text, for example \"warm, unhurried\"")
 }
 
 // check refuses the flags that need --hosted when it is not given.
