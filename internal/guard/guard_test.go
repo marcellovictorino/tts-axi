@@ -112,6 +112,17 @@ func (s *swapAt) Sample() (guard.Sample, error) {
 	return guard.Sample{Pressure: p, SwapUsedBytes: s.swap.Load()}, nil
 }
 
+// normalThenWarning reads normal pressure once and warning ever after.
+type normalThenWarning struct{ calls atomic.Int64 }
+
+func (s *normalThenWarning) Sample() (guard.Sample, error) {
+	p := guard.Warning
+	if s.calls.Add(1) == 1 {
+		p = guard.Normal
+	}
+	return guard.Sample{Pressure: p, SwapUsedBytes: 7 << 30}, nil
+}
+
 // runSwap runs a 600 ms command while the swap reading jumps by jump1 at
 // 50 ms (the model loading and first line) and by jump2 at 300 ms (speaking), and reports
 // the guard's verdict. loadedAt closes the loaded channel; nil means plain Run.
@@ -214,11 +225,13 @@ func TestWarmupToleratesPressureFlickerButNotLastingCritical(t *testing.T) {
 	// critical is a stop.
 	warmed := make(chan struct{})
 	close(warmed)
-	// Warning arrives after the restart has read normal, so it is a rise the
-	// floor lets through; if the restart reads it late, it is no rise at all.
-	s := steady(0)
-	go func() { time.Sleep(50 * time.Millisecond); s.pressure.Store(guard.Warning) }()
-	if err := guard.RunAfterWarmup(context.Background(), s, testutil.FastLimits, base, exec.Command("sleep", "0.3"), warmed); err != nil {
+	// The restart takes the first reading, normal, so the warning readings
+	// after it are a rise only the floor lets through. The closed channel is
+	// ready at once and the first tick is 50 ms away, so the restart reads
+	// first.
+	slow := testutil.FastLimits
+	slow.Interval = 50 * time.Millisecond
+	if err := guard.RunAfterWarmup(context.Background(), &normalThenWarning{}, slow, base, exec.Command("sleep", "0.3"), warmed); err != nil {
 		t.Errorf("warning pressure after the warm-up stopped the run: %v", err)
 	}
 	// With an hour of warm-up tolerance, only the post-warm-up rule can stop
