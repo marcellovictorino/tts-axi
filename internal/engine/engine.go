@@ -85,7 +85,7 @@ type Engine struct {
 	ReleaseBase   string       // tests: where release assets are served from
 	CheckpointURL string       // tests: where the checkpoint is served from
 	Registry      Registry     // tests: where the multilingual model is served from
-	Qwen          QwenSource   // tests: where the cloned-voice model is served from
+	Qwen          ModelSource  // tests: where the cloned-voice model is served from
 	Chrome        ChromeSource // tests: where Chrome for Testing is served from
 	// MultilingualModel overrides the French and Portuguese model folder, for
 	// example to try the route with another ptts model.

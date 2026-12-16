@@ -34,7 +34,7 @@ type env struct {
 	sampler  *testutil.Sampler
 	now      time.Time
 	registry engine.Registry
-	qwen     engine.QwenSource
+	qwen     engine.ModelSource
 	chrome   engine.ChromeSource
 	hosted   string // the hosted speech stand-in's address
 }

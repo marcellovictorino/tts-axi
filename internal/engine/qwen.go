@@ -28,25 +28,10 @@ const (
 	QwenRevision = "e7dd0585652209fa0d7783659aad4e8a324de11c"
 	// MlxAudioVersion is the mlx-audio release uv installs for the helper.
 	MlxAudioVersion = "0.6.3"
-	qwenHost        = "https://huggingface.co"
-	qwenPinFile     = ".pinned" // written last, after every file verified
+	huggingFace     = "https://huggingface.co"
 )
 
-// QwenFile is one model file with its pin; Path is relative to the model folder.
-type QwenFile struct {
-	Path   string
-	Size   int64
-	SHA256 string
-}
-
-// QwenSource is where the cloned-voice model comes from. The zero value is
-// Hugging Face and the pinned files; tests serve their own.
-type QwenSource struct {
-	BaseURL string // serves BaseURL/<Path>
-	Files   []QwenFile
-}
-
-var qwenFiles = []QwenFile{
+var qwenFiles = []ModelFile{
 	{"config.json", 5522, "b14fba6bfd391968876248b843b095696b0188187a3d774a3bddc32544d15627"},
 	{"generation_config.json", 245, "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"},
 	{"merges.txt", 1671839, "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"},
@@ -61,63 +46,22 @@ var qwenFiles = []QwenFile{
 	{"vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"},
 }
 
-func (e *Engine) qwenSource() QwenSource {
+func (e *Engine) qwenSource() ModelSource {
 	if e.Qwen.BaseURL != "" {
 		return e.Qwen
 	}
-	return QwenSource{BaseURL: qwenHost + "/" + QwenRepo + "/resolve/" + QwenRevision, Files: qwenFiles}
+	return ModelSource{BaseURL: huggingFace + "/" + QwenRepo + "/resolve/" + QwenRevision, Files: qwenFiles}
 }
 
 // QwenDir is the local model folder the helper loads.
 func (e *Engine) QwenDir() string { return filepath.Join(e.Paths.ModelsDir(), QwenName) }
 
-// QwenInstalled reports whether every file is in place at its pinned size and
-// the folder was marked complete by a verified download.
-func (e *Engine) QwenInstalled() bool {
-	dir := e.QwenDir()
-	for _, f := range e.qwenSource().Files {
-		fi, err := os.Stat(filepath.Join(dir, f.Path))
-		if err != nil || fi.Size() != f.Size {
-			return false
-		}
-	}
-	_, err := os.Stat(filepath.Join(dir, qwenPinFile))
-	return err == nil
-}
+// QwenInstalled reports whether the model is in place and verified.
+func (e *Engine) QwenInstalled() bool { return pinnedInstalled(e.qwenSource(), e.QwenDir()) }
 
 // InstallQwen downloads the model files that are missing or the wrong size.
-// A file is checked against its SHA-256 as it downloads, so a file that is
-// present at the right size was verified when it arrived.
 func (e *Engine) InstallQwen(ctx context.Context) error {
-	if e.QwenInstalled() {
-		return nil
-	}
-	src := e.qwenSource()
-	dir := e.QwenDir()
-	_ = os.Remove(filepath.Join(dir, qwenPinFile))
-	var total int64
-	for _, f := range src.Files {
-		total += f.Size
-	}
-	e.progress("downloading the cloned-voice model (%.1f GB)", float64(total)/1e9)
-	for _, f := range src.Files {
-		dest := filepath.Join(dir, f.Path)
-		if fi, err := os.Stat(dest); err == nil && fi.Size() == f.Size {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return err
-		}
-		part := dest + ".part"
-		if err := e.download(ctx, src.BaseURL+"/"+f.Path, part, asset{f.Path, f.Size, f.SHA256}, ""); err != nil {
-			_ = os.Remove(part)
-			return fmt.Errorf("downloading %s: %w", f.Path, err)
-		}
-		if err := os.Rename(part, dest); err != nil {
-			return err
-		}
-	}
-	return config.WriteFileAtomic(filepath.Join(dir, qwenPinFile), []byte(QwenRevision+"\n"), 0o644)
+	return e.installPinned(ctx, e.qwenSource(), e.QwenDir(), "the cloned-voice model", QwenRevision)
 }
 
 // WriteQwenHelper writes the cloned-voice helper script if it changed.
