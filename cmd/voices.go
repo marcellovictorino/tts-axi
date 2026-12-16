@@ -21,12 +21,13 @@ func newVoicesCmd(a *App) *cobra.Command {
 		Long: `List Phonon's catalog voices for English, Portuguese, French, Spanish and
 German, Kokoro's English voices (model kokoro), then your cloned voices (model qwen; see
 "tts-axi voice add"). The model column says which speaks: phonon for Phonon's voices,
-kokoro for the voices named like af_heart, qwen only for a cloned one. A Kokoro
-voice speaks only when named, for example --voice af_heart.
+kokoro for the voices named like af_heart, qwen only for a cloned one.
+af_heart is the default English voice; the other Kokoro voices speak when
+named, for example --voice bf_emma.
 
 Default voices come first, in order: the first speaks when no voice is given,
 the next ones go to a script's second, third... speaker. Change the order in
-~/.config/tts-axi/config.toml, for example voices.en = ["Bryony", "Hugh"].`,
+~/.config/tts-axi/config.toml, for example voices.en = ["Hugh", "Bryony"].`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.load(); err != nil {

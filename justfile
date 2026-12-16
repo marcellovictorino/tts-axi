@@ -52,14 +52,14 @@ smoke:
     echo "memory before: $(sysctl -n kern.memorystatus_vm_pressure_level) (1 normal, 2 warning, 4 critical); swap $(sysctl -n vm.swapusage | awk '{print $6}')"
     out="$(TTS_AXI_LIBRARY="$lib" tts-axi say "Good morning. This is tts-axi, speaking on this Mac." --format toon)"
     echo "$out"
-    grep -Eq '^engine: (ane|cpu)$' <<<"$out" || { echo "smoke: no engine in the result"; exit 1; }
+    grep -Eq '^engine: (ane|cpu|kokoro-cpu)$' <<<"$out" || { echo "smoke: no engine in the result"; exit 1; }
     audio="$(sed -n 's/^path: //p' <<<"$out")"
     ffprobe -v error -show_entries format=duration -of default=nw=1 "$audio"
-    if pgrep -fl tts-axi-helper; then echo "smoke: a helper is still running"; exit 1; fi
+    if pgrep -fl 'tts-axi-helper|kokoro/helper.py'; then echo "smoke: a helper is still running"; exit 1; fi
     echo "memory after: $(sysctl -n kern.memorystatus_vm_pressure_level); swap $(sysctl -n vm.swapusage | awk '{print $6}')"
     echo "smoke ok; listen with: afplay '$audio'"
 
-# Speak a sample sentence in every catalog voice of a language (en, pt, fr, es or de) into one library episode, a chapter per voice.
+# Speak a sample sentence in every voice of a language (en, pt, fr, es or de) into one library episode, a chapter per voice.
 samples lang="en":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -76,7 +76,11 @@ samples lang="en":
     # Each voice's name is the first field of its row in the TOON table.
     tts-axi voices --lang "{{lang}}" --format toon | sed -n 's/^  //p' | while IFS= read -r row; do
       name="${row%%,*}"; name="${name//\"/}"
-      printf '## %s\n%s: %s\n\n' "$name" "$name" "${line//NAME/$name}" >> "$script"
+      # A speaker line must start with a capital letter and voice names match
+      # ignoring case and underscores, so Kokoro's af_heart speaks as "Af heart:".
+      spoken="${name//_/ }"
+      speaker="$(printf %s "${spoken:0:1}" | tr '[:lower:]' '[:upper:]')${spoken:1}"
+      printf '## %s\n%s: %s\n\n' "$name" "$speaker" "${line//NAME/$spoken}" >> "$script"
     done
     tts-axi render "$script"
 

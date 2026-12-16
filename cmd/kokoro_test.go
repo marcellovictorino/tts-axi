@@ -11,15 +11,15 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/testutil"
 )
 
-// Intent (owner request, 16 Dec 2026: try Kokoro v1.0 again as an opt-in
-// local voice; the default voice, Hugh, must not change): naming a Kokoro
-// voice sends the line to the Kokoro helper, offline, after downloading the
-// pinned model on first use; a line with no voice stays on Phonon's Hugh.
-func TestKokoroVoiceIsOptIn(t *testing.T) {
+// Intent (owner, 16 Dec 2026, after listening: af_heart "was the best by far -
+// that would become the default"): a line with no voice goes to the Kokoro
+// helper as af_heart, offline, after downloading the pinned model on first
+// use, in a deck too; naming Hugh still reaches Phonon.
+func TestAfHeartIsTheEnglishDefault(t *testing.T) {
 	e := newEnv(t)
 	jobs := testutil.LogJobs(t)
 
-	r := e.run("say", "Good morning.", "--voice", "af_heart").ok(t)
+	r := e.run("say", "Good morning.").ok(t)
 	for _, want := range []string{"model: kokoro", "engine: kokoro-cpu", "voices[1]: af_heart"} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("missing %q in:\n%s", want, r.out)
@@ -37,12 +37,20 @@ func TestKokoroVoiceIsOptIn(t *testing.T) {
 		t.Errorf("episode: %+v", e.episodes())
 	}
 
-	r = e.run("say", "Good morning.").ok(t)
-	if !strings.Contains(r.out, "model: phonon") || !strings.Contains(r.out, "voices[1]: Hugh") {
-		t.Errorf("with no voice named, Hugh must speak:\n%s", r.out)
+	deck := e.write("talk.md", "# Hello\n\n<!-- Welcome to the talk. -->\n")
+	e.run("deck", deck).ok(t)
+	for _, ep := range e.episodes() {
+		if ep.Kind == "deck" && (len(ep.Voices) != 1 || ep.Voices[0] != "af_heart") {
+			t.Errorf("a deck with no voice named: %+v", ep)
+		}
 	}
-	if j := jobs(); len(j) != 2 || j[1].Model == folder {
-		t.Errorf("the default voice reached the Kokoro helper: %+v", j[1:])
+
+	r = e.run("say", "Good morning.", "--voice", "Hugh").ok(t)
+	if !strings.Contains(r.out, "model: phonon") || !strings.Contains(r.out, "voices[1]: Hugh") {
+		t.Errorf("--voice Hugh must speak with Phonon:\n%s", r.out)
+	}
+	if j := jobs(); len(j) != 3 || j[2].Model == folder {
+		t.Errorf("Hugh reached the Kokoro helper: %+v", j[2:])
 	}
 }
 
@@ -84,16 +92,13 @@ func TestRenderMixesPhononAndKokoro(t *testing.T) {
 	}
 }
 
-// Intent (Kokoro voices are opt-in): voices lists them with model kokoro and
-// never as a default, and they complete like any voice.
-func TestKokoroVoicesAreListedNeverDefault(t *testing.T) {
+// Intent (Kokoro voices are easy to tell apart): voices lists them with model
+// kokoro and engine kokoro-cpu, and they complete like any voice.
+func TestKokoroVoicesAreListedAndCompleted(t *testing.T) {
 	e := newEnv(t)
 	r := e.run("voices", "--lang", "en").ok(t)
-	if !strings.Contains(r.out, "\n  af_heart,en,\"\",kokoro,kokoro-cpu,") && !strings.Contains(r.out, "\n  af_heart,en,,kokoro,kokoro-cpu,") {
+	if !strings.Contains(r.out, "\n  bf_emma,en,\"\",kokoro,kokoro-cpu,") && !strings.Contains(r.out, "\n  bf_emma,en,,kokoro,kokoro-cpu,") {
 		t.Errorf("voices:\n%s", r.out)
-	}
-	if !strings.Contains(r.out, "Hugh,en,default,phonon,ane,") {
-		t.Errorf("Hugh must stay the default:\n%s", r.out)
 	}
 	if c := e.run("__complete", "say", "--voice", ""); !strings.Contains(c.out, "af_heart\tkokoro\n") {
 		t.Errorf("completion:\n%s", c.out)

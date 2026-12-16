@@ -99,7 +99,7 @@ func TestClonedVoiceIsListedAndCompleted(t *testing.T) {
 		!strings.Contains(r.out, "\n  mf,en,\"\",qwen,qwen-mlx,") && !strings.Contains(r.out, "\n  mf,en,,qwen,qwen-mlx,") {
 		t.Errorf("voices:\n%s", r.out)
 	}
-	if !strings.Contains(r.out, "Hugh,en,default,phonon,ane,") {
+	if !strings.Contains(r.out, "\n  Hugh,en,speaker 2,phonon,ane,") {
 		t.Errorf("built-in voices must stay on phonon:\n%s", r.out)
 	}
 	if c := e.run("__complete", "say", "--voice", ""); !strings.Contains(c.out, "mf\tcloned\n") {
@@ -132,7 +132,7 @@ func TestSayRoutesClonedAndBuiltInVoicesToTheirModels(t *testing.T) {
 		t.Errorf("episode: %+v", eps)
 	}
 
-	r = e.run("say", "Good morning.").ok(t)
+	r = e.run("say", "Good morning.", "--voice", "Hugh").ok(t)
 	if !strings.Contains(r.out, "model: phonon") || !strings.Contains(r.out, "engine: ane") {
 		t.Errorf("a built-in voice must stay on phonon:\n%s", r.out)
 	}

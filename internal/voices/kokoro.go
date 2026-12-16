@@ -29,6 +29,5 @@ func init() {
 	}
 }
 
-// Kokoro lists the Kokoro voices. None is ever a default: they speak only
-// when named.
+// Kokoro lists the Kokoro voices.
 func Kokoro() []Voice { return append([]Voice(nil), kokoro...) }

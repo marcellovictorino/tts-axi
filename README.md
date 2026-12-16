@@ -116,7 +116,7 @@ Other models and commands. Grok Voice (`x-ai/grok-voice-tts-1.0`) receives plain
 
 | Language | Voices, in order | Engine |
 |---|---|---|
-| English | Hugh, Bryony | Phonon 31M on the Neural Engine, CPU fallback |
+| English | af_heart, Hugh | Kokoro 82M on the CPU for af_heart; Phonon 31M on the Neural Engine, CPU fallback, for Hugh |
 | Portuguese (Brazil) | Davi, Kauã, Manuela-Lu, Débora | Phonon 40M multilingual on the CPU |
 | French | Augustin, Coralie | Phonon 40M multilingual on the CPU |
 | Spanish | Noa, Marcos, Candela, Iker | Phonon 40M multilingual on the CPU |
@@ -126,7 +126,7 @@ The first voice speaks by default; script speakers take the others in order. `tt
 
 ## Cloned voices
 
-A cloned voice speaks with [Qwen3-TTS](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit) (Apache 2.0) through [mlx-audio](https://github.com/Blaizzy/mlx-audio), run by uv, on this Mac. The clip and its words never leave it. Built-in voices stay on Phonon, which stays the default: `tts-axi voices` has a `model` column (`phonon` or `qwen`) and every result and episode names the model that spoke.
+A cloned voice speaks with [Qwen3-TTS](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit) (Apache 2.0) through [mlx-audio](https://github.com/Blaizzy/mlx-audio), run by uv, on this Mac. The clip and its words never leave it. Built-in voices never reach it: `tts-axi voices` has a `model` column (`phonon`, `kokoro` or `qwen`) and every result and episode names the model that spoke.
 
 ```bash
 tts-axi voice add mf --clip recording.m4a --text-file words.md   # or --text "exact words"
@@ -141,7 +141,7 @@ tts-axi deck talk.md --voice mf
 
 ## Kokoro voices
 
-[Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 (Apache 2.0) speaks English in 15 more voices, through hexgrad's `kokoro` package and PyTorch on the CPU, run by uv. A Kokoro voice speaks only when you name it; Hugh stays the default.
+[Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 (Apache 2.0) speaks English in 15 more voices, through hexgrad's `kokoro` package and PyTorch on the CPU, run by uv. `af_heart` is the default English voice, chosen by ear over Phonon's Hugh, who is the second; the other Kokoro voices speak when you name them. To go back to Hugh, set `en = ["Hugh", "Bryony"]` under `[voices]` in `config.toml`.
 
 ```bash
 tts-axi say "Good morning." --voice af_heart
@@ -208,7 +208,7 @@ base_url = "https://my-mac.example.ts.net"
 library = "~/Music/tts-axi"
 
 [voices]
-en = ["Hugh", "Bryony"]          # default voice order per language
+en = ["af_heart", "Hugh"]        # default voice order per language
 ```
 
 Environment overrides: `TTS_AXI_HOME` (runtime, helper and models, default `~/.tts-axi`), `TTS_AXI_LIBRARY`, `TTS_AXI_BASE_URL`, `TTS_AXI_MULTILINGUAL_MODEL` (another ptts model folder for Portuguese and French).

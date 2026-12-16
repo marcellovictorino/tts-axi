@@ -26,7 +26,7 @@ func newSayCmd(a *App) *cobra.Command {
 
 The text is split into paragraphs; Markdown marks are dropped. The result goes
 into the library as an episode, or to --out. The default voice is the first
-default of the language (Hugh in English, Davi in Portuguese, Augustin in
+default of the language (af_heart in English, Davi in Portuguese, Augustin in
 French, Noa in Spanish, Henrik in German).
 
   tts-axi say "Good morning. Here is your briefing."
@@ -109,7 +109,7 @@ repeat run pays nothing.
 				if lang == "" {
 					lang = "en"
 				}
-				v, _ = voices.Find(a.voices.Default(lang))
+				v, _ = a.voices.Find(a.voices.Default(lang))
 			}
 			lines := make([]line, len(sc.Segments))
 			for i, seg := range sc.Segments {

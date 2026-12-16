@@ -24,12 +24,12 @@ listed). Nothing ever prompts.
 | Narrate slides from speaker notes | `tts-axi deck slides.md [--images pngs/]` |
 | Narrated Slidev deck, or its video | `tts-axi deck slides.md --slidev` · `--video` (see below) |
 | Pick a voice | `tts-axi voices [--lang en\|pt\|fr\|es\|de]` (the `model` column: phonon, kokoro, or qwen for a cloned voice) |
-| Use a Kokoro voice (English, opt-in) | `--voice af_heart` (or another Kokoro name from `tts-axi voices`); in a script, `voices: {Host: af_heart}` |
+| Use another Kokoro voice (English) | `--voice bf_emma` (or another Kokoro name from `tts-axi voices`); in a script, `voices: {Host: bf_emma}` |
 | Add a cloned voice (English) | `tts-axi voice add <name> --clip rec.m4a --text-file words.md`, then `--voice <name>` |
 | Find or delete earlier audio | `tts-axi library` · `tts-axi library rm <episode>` |
 | Something is wrong | `tts-axi doctor` (`tts-axi doctor --fix` installs the runtime) |
 
-Defaults: English voice Hugh (then Bryony), Portuguese Davi (then Kauã,
+Defaults: English voice af_heart, a Kokoro voice (then Hugh), Portuguese Davi (then Kauã,
 Manuela-Lu, Débora), French Augustin (then Coralie), Spanish Noa (then Marcos, Candela, Iker), German Henrik (then Annika, Anton,
 Josefine), speed `0.15` (a little
 slower than the model's pace). `--voice`, `--lang`, `--speed` and `--title`

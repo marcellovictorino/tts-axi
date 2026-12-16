@@ -32,7 +32,7 @@ the French and Portuguese model (122 MB) from Ollama's registry, with no
 account or token; Ollama itself is not needed. It also installs mlx-audio
 and downloads the cloned-voice model (Qwen3-TTS 1.7B Base, 3 GB, from Hugging
 Face, no account needed), which cloned voices (tts-axi voice add) run on. For
-Kokoro's English voices (--voice af_heart and the others in tts-axi voices) it
+Kokoro's English voices (af_heart, the default, and the others in tts-axi voices) it
 downloads Kokoro 82M v1.0 (348 MB with its English tagger, from Hugging Face
 and GitHub, no account needed) and installs kokoro and PyTorch with uv.
 For narrated Slidev decks (tts-axi deck --slidev --video) it installs the
@@ -230,7 +230,7 @@ func kokoroStatus(e *engine.Engine) (string, string, string) {
 	if e.KokoroInstalled() {
 		return name, "ok", "Kokoro 82M v1.0 through kokoro " + engine.KokoroVersion + " on the CPU, for voices such as af_heart"
 	}
-	return name, "warn", "not downloaded (348 MB, no account needed): tts-axi doctor --fix; other voices work without it"
+	return name, "warn", "not downloaded (348 MB, no account needed): tts-axi doctor --fix, or the default English voice downloads it on first use"
 }
 
 // slidevStatus says whether narrated Slidev decks can be recorded.
