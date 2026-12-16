@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -32,15 +33,24 @@ type Voice struct {
 	// WAV and its words. The catalog has none.
 	Ref     string `json:"-"`
 	RefText string `json:"-"`
+	// model is "kokoro" for a Kokoro voice; empty means Phonon or a clone.
+	model string
 }
 
 // Cloned reports whether the voice is a clone, spoken by Qwen rather than Phonon.
 func (v Voice) Cloned() bool { return v.Ref != "" }
 
+// IsKokoro reports whether the voice is one of Kokoro's, spoken by Kokoro
+// rather than Phonon.
+func (v Voice) IsKokoro() bool { return v.model == "kokoro" }
+
 // Model names the speech model behind the voice.
 func (v Voice) Model() string {
-	if v.Cloned() {
+	switch {
+	case v.Cloned():
 		return "qwen"
+	case v.IsKokoro():
+		return "kokoro"
 	}
 	return "phonon"
 }
@@ -68,9 +78,11 @@ func IsHostedLanguage(code string) bool {
 }
 
 // Defaults is the voice order per language: the first is the default voice,
-// the next ones go to the second, third... speaker of a script.
+// the next ones go to the second, third... speaker of a script. English leads
+// with Kokoro's af_heart, chosen by ear over Phonon's Hugh, who follows so a
+// two-speaker script still pairs a female and a male voice.
 var Defaults = map[string][]string{
-	"en": {"Hugh", "Bryony"},
+	"en": {"af_heart", "Hugh"},
 	"pt": {"Davi", "Kauã", "Manuela-Lu", "Débora"},
 	"fr": {"Augustin", "Coralie"},
 	"es": {"Noa", "Marcos", "Candela", "Iker"},
@@ -105,13 +117,14 @@ func (s Set) WithClones(vs []Voice) Set {
 // Clones lists the cloned voices.
 func (s Set) Clones() []Voice { return append([]Voice(nil), s.clones...) }
 
-// Find looks a voice up by name among the catalog and the cloned voices.
+// Find looks a voice up by name among the catalog, Kokoro's voices and the
+// cloned voices.
 func (s Set) Find(name string) (Voice, bool) {
 	if v, ok := Find(name); ok {
 		return v, true
 	}
 	key := fold(name)
-	for _, v := range s.clones {
+	for _, v := range slices.Concat(kokoro, s.clones) {
 		if fold(v.Name) == key {
 			return v, true
 		}
@@ -120,7 +133,7 @@ func (s Set) Find(name string) (Voice, bool) {
 }
 
 // NewSet applies per-language overrides to Defaults. Every name must be a
-// catalog voice of that language.
+// catalog or Kokoro voice of that language.
 func NewSet(overrides map[string][]string) (Set, error) {
 	s := Set{order: map[string][]string{}}
 	for lang, names := range Defaults {
@@ -135,9 +148,9 @@ func NewSet(overrides map[string][]string) (Set, error) {
 		}
 		resolved := make([]string, len(names))
 		for i, n := range names {
-			v, ok := Find(n)
+			v, ok := s.Find(n)
 			if !ok || v.Lang != lang {
-				return s, fmt.Errorf("voices.%s: %q is not a %s catalog voice (see `tts-axi voices --lang %s`)", lang, n, lang, lang)
+				return s, fmt.Errorf("voices.%s: %q is not a %s voice (see `tts-axi voices --lang %s`)", lang, n, lang, lang)
 			}
 			resolved[i] = v.Name
 		}
@@ -261,14 +274,14 @@ func (c *Caster) Voice(speaker string) (Voice, error) {
 	}
 	for _, name := range c.set.Order(c.lang) {
 		if !c.used[name] {
-			v, _ := Find(name)
+			v, _ := c.set.Find(name)
 			c.assigned[key] = v
 			c.used[name] = true
 			return v, nil
 		}
 	}
 	if speaker == "" {
-		v, _ := Find(c.set.Default(c.lang))
+		v, _ := c.set.Find(c.set.Default(c.lang))
 		c.assigned[key] = v
 		return v, nil
 	}

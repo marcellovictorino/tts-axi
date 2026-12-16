@@ -5,15 +5,16 @@ import (
 	"testing"
 )
 
-// Intent (spec: the default voices): Hugh then Bryony
+// Intent (spec: the default voices): af_heart then Hugh
 // in English, Davi then Kauã, Manuela-Lu, Debora in Portuguese, Augustin then
-// Coralie in French, and every one of them is a catalog voice.
-func TestDefaultsAreCatalogVoices(t *testing.T) {
+// Coralie in French, and every one of them is a voice tts-axi can speak.
+func TestDefaultsAreKnownVoices(t *testing.T) {
+	set, _ := NewSet(nil)
 	for lang, names := range Defaults {
 		for _, n := range names {
-			v, ok := Find(n)
+			v, ok := set.Find(n)
 			if !ok || v.Lang != lang {
-				t.Errorf("%s default %q is not a %s catalog voice", lang, n, lang)
+				t.Errorf("%s default %q is not a %s voice", lang, n, lang)
 			}
 		}
 	}
@@ -36,7 +37,7 @@ func TestCaster(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct{ speaker, voice string }{
-		{"Host", "Hugh"}, {"Guest", "Zoey"}, {"Davi", "Davi"}, {"Co-host", "Bryony"}, {"Host", "Hugh"},
+		{"Host", "af_heart"}, {"Guest", "Zoey"}, {"Davi", "Davi"}, {"Co-host", "Hugh"}, {"Host", "af_heart"},
 	}
 	for _, tc := range cases {
 		v, err := c.Voice(tc.speaker)
@@ -53,6 +54,9 @@ func TestSettingsOverrideTheOrder(t *testing.T) {
 	set, err := NewSet(map[string][]string{"en": {"bryony", "Hugh"}})
 	if err != nil || set.Default("en") != "Bryony" {
 		t.Fatalf("got %v, %v", set.Order("en"), err)
+	}
+	if set, err := NewSet(map[string][]string{"en": {"bm_fable", "Hugh"}}); err != nil || set.Default("en") != "bm_fable" {
+		t.Errorf("a Kokoro voice should be allowed in the English order: %v, %v", set.Order("en"), err)
 	}
 	if _, err := NewSet(map[string][]string{"en": {"Davi"}}); err == nil {
 		t.Error("a Portuguese voice in the English order should be refused")

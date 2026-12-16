@@ -6,12 +6,17 @@ All notable changes to tts-axi are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The default English voice is Kokoro's `af_heart`, with Phonon's Hugh second (for a script's second speaker) instead of Bryony. A render with no voice named now runs Kokoro on the CPU: on an M4, a 20-second clip takes 6 to 9 seconds and up to 2 GB of memory, against under 2 seconds and 130 MB for Hugh. `voices.en = ["Hugh", "Bryony"]` in `config.toml` brings back the earlier order, and `--voice Hugh` picks him for one run.
+
 ### Fixed
 
 - `say` with a `lang:` it does not know in the text's front matter (Italian without `--hosted`, for one) is refused with the list of valid languages instead of crashing.
 
 ### Added
 
+- Kokoro voices: `af_heart` (and 14 more English voices listed by `tts-axi voices` with model `kokoro`) speaks with Kokoro 82M v1.0 through PyTorch on the CPU, under the full memory guard. Its official weights and voices come from Hugging Face, with spaCy's small English model from GitHub, 348 MB in all, each pinned by size and SHA-256, by `doctor --fix` or on first use.
 - `--lang it` works with `--hosted` on an ElevenLabs model (`say`, `render` and `deck`): Italian is sent as the clip's language, and the estimate, `--max-cost` cap and saved-clip cache behave as for any language. The local voices still speak only English, Portuguese, French, Spanish and German and refuse Italian.
 
 ## [0.5.0] - 2026-12-04

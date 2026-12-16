@@ -189,7 +189,7 @@ notes (Eleven v3 and v4) does not receive the line.
 				if err := checkLang(lang, hostedModel, "lang"); err != nil {
 					return err
 				}
-				v, _ = voices.Find(a.voices.Default(lang))
+				v, _ = a.voices.Find(a.voices.Default(lang))
 			}
 			title := firstNonEmpty(f.title, d.Title)
 			var lines []line

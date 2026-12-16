@@ -31,7 +31,10 @@ default speed, installs ptts for French and Portuguese with uv, and downloads
 the French and Portuguese model (122 MB) from Ollama's registry, with no
 account or token; Ollama itself is not needed. It also installs mlx-audio
 and downloads the cloned-voice model (Qwen3-TTS 1.7B Base, 3 GB, from Hugging
-Face, no account needed), which cloned voices (tts-axi voice add) run on.
+Face, no account needed), which cloned voices (tts-axi voice add) run on. For
+Kokoro's English voices (af_heart, the default, and the others in tts-axi voices) it
+downloads Kokoro 82M v1.0 (348 MB with its English tagger, from Hugging Face
+and GitHub, no account needed) and installs kokoro and PyTorch with uv.
 For narrated Slidev decks (tts-axi deck --slidev --video) it installs the
 pinned Slidev with npm (about 560 MB, install scripts off) and downloads
 Chrome for Testing (201 MB); both need Node.js and are skipped without it.
@@ -82,6 +85,16 @@ Running it again is a no-op.`,
 					return e.WarmQwen(ctx)
 				})
 				step("downloading the cloned-voice model", func() error { return e.InstallQwen(ctx) })
+				step("downloading the Kokoro model", func() error { return e.InstallKokoro(ctx) })
+				step("installing kokoro for Kokoro voices", func() error {
+					if _, err := e.WriteKokoroHelper(); err != nil {
+						return err
+					}
+					if _, err := exec.LookPath("uv"); err != nil {
+						return nil // reported below as a warning
+					}
+					return e.WarmKokoro(ctx)
+				})
 				step("installing Slidev for narrated decks", func() error {
 					if e.CheckNode(ctx) != nil {
 						return nil // reported below as a warning
@@ -145,6 +158,7 @@ Running it again is a no-op.`,
 			}
 			add(multilingualStatus(e))
 			add(qwenStatus(a, e))
+			add(kokoroStatus(e))
 			add(slidevStatus(e))
 			add(hostedStatus())
 			add(memoryStatus(a))
@@ -208,6 +222,15 @@ func qwenStatus(a *App, e *engine.Engine) (string, string, string) {
 		return name, "ok", fmt.Sprintf("Qwen3-TTS 1.7B Base 8-bit through mlx-audio %s; cloned voices: %d", engine.MlxAudioVersion, n)
 	}
 	return name, "warn", "not downloaded (3 GB, no account needed): tts-axi doctor --fix; built-in voices work without it"
+}
+
+// kokoroStatus says whether the Kokoro model is in place.
+func kokoroStatus(e *engine.Engine) (string, string, string) {
+	const name = "kokoro model"
+	if e.KokoroInstalled() {
+		return name, "ok", "Kokoro 82M v1.0 through kokoro " + engine.KokoroVersion + " on the CPU, for voices such as af_heart"
+	}
+	return name, "warn", "not downloaded (348 MB, no account needed): tts-axi doctor --fix, or the default English voice downloads it on first use"
 }
 
 // slidevStatus says whether narrated Slidev decks can be recorded.

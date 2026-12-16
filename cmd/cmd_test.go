@@ -18,6 +18,7 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/guard"
 	"github.com/marcellovictorino/tts-axi/internal/library"
 	"github.com/marcellovictorino/tts-axi/internal/testutil"
+	"github.com/marcellovictorino/tts-axi/internal/voices"
 )
 
 func TestMain(m *testing.M) {
@@ -34,7 +35,8 @@ type env struct {
 	sampler  *testutil.Sampler
 	now      time.Time
 	registry engine.Registry
-	qwen     engine.QwenSource
+	qwen     engine.ModelSource
+	kokoro   engine.ModelSource
 	chrome   engine.ChromeSource
 	hosted   string // the hosted speech stand-in's address
 }
@@ -60,6 +62,7 @@ func newEnv(t *testing.T) *env {
 	testutil.Install(t, filepath.Join(dir, "tts"))
 	e.registry = testutil.Registry(t)
 	e.qwen = testutil.QwenSource(t)
+	e.kokoro = testutil.KokoroSource(t)
 	return e
 }
 
@@ -74,7 +77,7 @@ func (e *env) run(args ...string) result {
 	e.t.Helper()
 	var out, errOut bytes.Buffer
 	deps := Deps{Out: &out, Err: &errOut, In: strings.NewReader("Bom dia a todos."), Sampler: e.sampler,
-		Limits: testutil.FastLimits, HTTP: http.DefaultClient, Now: func() time.Time { return e.now }, Registry: e.registry, Qwen: e.qwen, Chrome: e.chrome, HostedBase: e.hosted}
+		Limits: testutil.FastLimits, HTTP: http.DefaultClient, Now: func() time.Time { return e.now }, Registry: e.registry, Qwen: e.qwen, Kokoro: e.kokoro, Chrome: e.chrome, HostedBase: e.hosted}
 	code := Run(context.Background(), deps, args)
 	norm := func(s string) string { return strings.ReplaceAll(s, e.dir, "$TMP") }
 	return result{out: norm(out.String()), err: norm(errOut.String()), code: code}
@@ -152,11 +155,11 @@ func TestSayPublishesAnEpisode(t *testing.T) {
 path: $TMP/lib/2026-10-22-good-morning-here-is-your-briefing-for-today/episode.mp3
 title: Good morning. Here is your briefing for today
 `
-	if !strings.HasPrefix(r.out, want) || !strings.Contains(r.out, "\nengine: ane\nvoices[1]: Hugh\nhelp[1]: open $TMP/lib/index.html") {
+	if !strings.HasPrefix(r.out, want) || !strings.Contains(r.out, "\nengine: kokoro-cpu\nvoices[1]: af_heart\nhelp[1]: open $TMP/lib/index.html") {
 		t.Errorf("unexpected output:\n%s", r.out)
 	}
 	eps := e.episodes()
-	if len(eps) != 1 || eps[0].Kind != "say" || eps[0].Engines[0] != "ane" {
+	if len(eps) != 1 || eps[0].Kind != "say" || eps[0].Engines[0] != "kokoro-cpu" {
 		t.Fatalf("episodes %+v", eps)
 	}
 	dir := filepath.Join(e.lib(), eps[0].ID)
@@ -165,7 +168,7 @@ title: Good morning. Here is your briefing for today
 		t.Errorf("episode is %.2fs; the fake speaks about 1.9s for this text", secs)
 	}
 	transcript, _ := os.ReadFile(filepath.Join(dir, "transcript.md"))
-	if !strings.Contains(string(transcript), "**Hugh:** Good morning. Here is your briefing for today.") {
+	if !strings.Contains(string(transcript), "**af_heart:** Good morning. Here is your briefing for today.") {
 		t.Errorf("transcript:\n%s", transcript)
 	}
 	index, _ := os.ReadFile(filepath.Join(e.lib(), "index.html"))
@@ -266,12 +269,12 @@ Host: Rain later.
 Davi: Bom dia.
 `)
 	r := e.run("render", script).ok(t)
-	if !strings.Contains(r.out, "chapters[2]: Calendar,Weather") || !strings.Contains(r.out, "voices[3]: Hugh,Bryony,Davi") || !strings.Contains(r.out, "engine: \"ane,ptts-cpu\"") {
+	if !strings.Contains(r.out, "chapters[2]: Calendar,Weather") || !strings.Contains(r.out, "voices[3]: af_heart,Bryony,Davi") || !strings.Contains(r.out, "engine: \"ane,kokoro-cpu,ptts-cpu\"") {
 		t.Errorf("output:\n%s", r.out)
 	}
 	j := jobs()
-	if len(j) != 2 || j[0].Unit != "ane" || len(j[0].Items) != 3 || j[1].Helper != "uv" || j[1].Lang != "pt" {
-		t.Errorf("want one English and one Portuguese helper run, got %+v", j)
+	if len(j) != 3 || filepath.Base(j[0].Model) != engine.KokoroName || len(j[0].Items) != 2 || j[1].Unit != "ane" || len(j[1].Items) != 1 || j[2].Lang != "pt" {
+		t.Errorf("want one helper run per model and language (Kokoro, Phonon English, Portuguese), got %+v", j)
 	}
 	eps := e.episodes()
 	secs, chapters := probe(t, filepath.Join(e.lib(), eps[0].ID, "episode.mp3"))
@@ -447,7 +450,7 @@ func TestDoctor(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, r.out)
 		}
 	}
-	e.run("say", "Hello.").ok(t)
+	e.run("say", "Hello.", "--voice", "Hugh").ok(t)
 	if r := e.run("doctor").ok(t); !strings.Contains(r.out, "speed,ok,duration_delta 0.15") {
 		t.Errorf("the first render should prepare the speed:\n%s", r.out)
 	}
@@ -461,12 +464,13 @@ func TestDoctor(t *testing.T) {
 func TestVoicesListsDefaultsFirst(t *testing.T) {
 	e := newEnv(t)
 	r := e.run("voices").ok(t)
-	if !strings.HasPrefix(r.out, "voices[102]{name,lang,default,model,engine,description}:\n  Hugh,en,default,phonon,ane,") {
+	head := fmt.Sprintf("voices[%d]{name,lang,default,model,engine,description}:\n  af_heart,en,default,kokoro,kokoro-cpu,", len(voices.Catalog())+len(voices.Kokoro()))
+	if !strings.HasPrefix(r.out, head) {
 		t.Errorf("output starts:\n%.200s", r.out)
 	}
 	lines := strings.Split(r.out, "\n")
 	firstEight := strings.Join(lines[1:9], "\n")
-	for _, n := range []string{"Bryony,en,speaker 2", "Davi,pt,default", "Débora,pt,speaker 4", "Augustin,fr,default", "Coralie,fr,speaker 2"} {
+	for _, n := range []string{"Hugh,en,speaker 2", "Davi,pt,default", "Débora,pt,speaker 4", "Augustin,fr,default", "Coralie,fr,speaker 2"} {
 		if !strings.Contains(firstEight, n) {
 			t.Errorf("%q not among the first eight rows:\n%s", n, firstEight)
 		}

@@ -279,19 +279,24 @@ func Install(t *testing.T, home string) {
 // QwenSource serves three small stand-ins for the cloned-voice model's files,
 // pinned the way the real ones are, so tests download and verify them without
 // the 3 GB model. Nothing is installed until a test runs InstallQwen.
-func QwenSource(t *testing.T) engine.QwenSource {
+func QwenSource(t *testing.T) engine.ModelSource {
 	t.Helper()
-	files := map[string]string{
+	return serveModel(t, map[string]string{
 		"config.json":                  `{"model_type":"qwen3_tts"}`,
 		"model.safetensors":            "stand-in weights",
 		"speech_tokenizer/config.json": `{"stand":"in"}`,
-	}
-	var pins []engine.QwenFile
+	})
+}
+
+// serveModel serves files by path and pins each by its size and SHA-256.
+func serveModel(t *testing.T, files map[string]string) engine.ModelSource {
+	t.Helper()
+	var pins []engine.ModelFile
 	for name, body := range files {
 		sum := sha256.Sum256([]byte(body))
-		pins = append(pins, engine.QwenFile{Path: name, Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])})
+		pins = append(pins, engine.ModelFile{Path: name, Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])})
 	}
-	slices.SortFunc(pins, func(a, b engine.QwenFile) int { return strings.Compare(a.Path, b.Path) })
+	slices.SortFunc(pins, func(a, b engine.ModelFile) int { return strings.Compare(a.Path, b.Path) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := files[strings.TrimPrefix(r.URL.Path, "/")]
 		if !ok {
@@ -301,7 +306,20 @@ func QwenSource(t *testing.T) engine.QwenSource {
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	return engine.QwenSource{BaseURL: srv.URL, Files: pins}
+	return engine.ModelSource{BaseURL: srv.URL, Files: pins}
+}
+
+// KokoroSource serves small stand-ins for the Kokoro model's files under
+// their real names, pinned the way the real ones are, so tests download and
+// verify them without the 348 MB model.
+func KokoroSource(t *testing.T) engine.ModelSource {
+	t.Helper()
+	return serveModel(t, map[string]string{
+		"config.json":                           `{"n_token":178}`,
+		"kokoro-v1_0.pth":                       "stand-in weights",
+		"voices/af_heart.pt":                    "stand-in voice",
+		"en_core_web_sm-3.8.0-py3-none-any.whl": "stand-in wheel",
+	})
 }
 
 // FakeEnv steers the fakes for one test.
