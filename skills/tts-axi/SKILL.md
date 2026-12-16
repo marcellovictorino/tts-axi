@@ -23,7 +23,8 @@ listed). Nothing ever prompts.
 | Several voices, chapters, pauses | `tts-axi render script.md` |
 | Narrate slides from speaker notes | `tts-axi deck slides.md [--images pngs/]` |
 | Narrated Slidev deck, or its video | `tts-axi deck slides.md --slidev` · `--video` (see below) |
-| Pick a voice | `tts-axi voices [--lang en\|pt\|fr\|es\|de]` (the `model` column: phonon, or qwen for a cloned voice) |
+| Pick a voice | `tts-axi voices [--lang en\|pt\|fr\|es\|de]` (the `model` column: phonon, kokoro, or qwen for a cloned voice) |
+| Use a Kokoro voice (English, opt-in) | `--voice af_heart` (or another Kokoro name from `tts-axi voices`); in a script, `voices: {Host: af_heart}` |
 | Add a cloned voice (English) | `tts-axi voice add <name> --clip rec.m4a --text-file words.md`, then `--voice <name>` |
 | Find or delete earlier audio | `tts-axi library` · `tts-axi library rm <episode>` |
 | Something is wrong | `tts-axi doctor` (`tts-axi doctor --fix` installs the runtime) |

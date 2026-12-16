@@ -26,6 +26,11 @@
 // spoken line (until then only critical pressure stops it), because loading
 // a 3 GB model and encoding the reference clip are a one-off jump in memory.
 // A guard stop retries once on the same route, like the CPU routes.
+//
+// A Kokoro voice (Job.Kokoro) also skips the Neural Engine: it runs
+// hexgrad's Kokoro 82M through PyTorch on the CPU, downloads its model on
+// first use if doctor --fix has not, and keeps every stop from the start, as
+// the other CPU routes do.
 package engine
 
 import (
@@ -54,16 +59,20 @@ const (
 	CPU     Route = "cpu"      // the same Core ML bundle on the CPU (English)
 	PttsCPU Route = "ptts-cpu" // ptts with the multilingual model on the CPU
 	QwenMLX Route = "qwen-mlx" // Qwen3-TTS Base through mlx-audio, for cloned voices
-	Hosted  Route = "hosted"   // a paid voice through OpenRouter; nothing runs locally
+	// KokoroCPU is Kokoro 82M through PyTorch on the CPU, for Kokoro voices.
+	KokoroCPU Route = "kokoro-cpu"
+	Hosted    Route = "hosted" // a paid voice through OpenRouter; nothing runs locally
 )
 
-// Model names the speech model behind a route: phonon for every built-in
-// voice, qwen for cloned voices. The hosted route's model is named by the
-// run, so it reports "hosted" here.
+// Model names the speech model behind a route: phonon for Phonon's voices,
+// qwen for cloned voices, kokoro for Kokoro's. The hosted route's model is
+// named by the run, so it reports "hosted" here.
 func (r Route) Model() string {
 	switch r {
 	case QwenMLX:
 		return "qwen"
+	case KokoroCPU:
+		return "kokoro"
 	case Hosted:
 		return "hosted"
 	}
@@ -86,6 +95,7 @@ type Engine struct {
 	CheckpointURL string       // tests: where the checkpoint is served from
 	Registry      Registry     // tests: where the multilingual model is served from
 	Qwen          ModelSource  // tests: where the cloned-voice model is served from
+	Kokoro        ModelSource  // tests: where the Kokoro model is served from
 	Chrome        ChromeSource // tests: where Chrome for Testing is served from
 	// MultilingualModel overrides the French and Portuguese model folder, for
 	// example to try the route with another ptts model.
@@ -129,6 +139,9 @@ type Job struct {
 	// Clone sends the job to the cloned-voice helper (Qwen); every item then
 	// carries RefAudio and RefText.
 	Clone bool
+	// Kokoro sends the job to the Kokoro helper; every item names a Kokoro
+	// voice.
+	Kokoro bool
 }
 
 // Attempt records one helper run.
@@ -162,7 +175,14 @@ func (e *Engine) Speak(ctx context.Context, job Job) (Outcome, error) {
 	}
 
 	first := PttsCPU
-	if job.Clone {
+	if job.Kokoro {
+		first = KokoroCPU
+		if !e.KokoroInstalled() {
+			if err := e.InstallKokoro(ctx); err != nil {
+				return out, fmt.Errorf("downloading the Kokoro model: %w", err)
+			}
+		}
+	} else if job.Clone {
 		first = QwenMLX
 		if !e.QwenInstalled() {
 			if err := e.InstallQwen(ctx); err != nil {
@@ -271,6 +291,16 @@ func (e *Engine) attempt(ctx context.Context, job Job, route Route, base guard.S
 		}
 		name, args = e.uv(), e.QwenArgs(script)
 		input = map[string]any{"model": e.QwenDir(), "lang": job.Lang, "items": job.Items}
+	case KokoroCPU:
+		if !e.KokoroInstalled() {
+			return 0, errMissing("the Kokoro model is not downloaded")
+		}
+		script, err := e.WriteKokoroHelper()
+		if err != nil {
+			return 0, err
+		}
+		name, args = e.uv(), e.KokoroArgs(script)
+		input = map[string]any{"model": e.KokoroDir(), "speed": kokoroSpeed(job.Speed), "items": job.Items}
 	case PttsCPU:
 		if e.MultilingualModel == "" && !e.MultilingualInstalled() {
 			return 0, errMissing("the French and Portuguese model is not downloaded")
@@ -295,6 +325,11 @@ func (e *Engine) attempt(ctx context.Context, job Job, route Route, base guard.S
 	events := make(chan helperResult, 1)
 	var warm chan struct{}
 	var onItem func()
+	if route == KokoroCPU {
+		// kokoro is given local files only; offline mode makes any attempt to
+		// reach Hugging Face fail instead of downloading.
+		cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1")
+	}
 	if route == QwenMLX {
 		// mlx-audio reads only local files; the model is already downloaded.
 		cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1")

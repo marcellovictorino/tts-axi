@@ -159,15 +159,18 @@ func speakLines(ctx context.Context, a *App, stage string, lines []line, speed f
 		if l.IsPause() {
 			continue
 		}
-		// Cloned voices all go to one Qwen job; built-in voices to one
-		// Phonon job per language.
+		// Cloned voices all go to one Qwen job, Kokoro voices to one Kokoro
+		// job; Phonon's voices to one job per language.
 		key := l.Voice.Lang
-		if l.Voice.Cloned() {
+		switch {
+		case l.Voice.Cloned():
 			key = "clone"
+		case l.Voice.IsKokoro():
+			key = "kokoro"
 		}
 		j, ok := jobs[key]
 		if !ok {
-			j = &engine.Job{Lang: l.Voice.Lang, Speed: speed, ForceCPU: forceCPU, Clone: l.Voice.Cloned()}
+			j = &engine.Job{Lang: l.Voice.Lang, Speed: speed, ForceCPU: forceCPU, Clone: l.Voice.Cloned(), Kokoro: l.Voice.IsKokoro()}
 			jobs[key] = j
 			order = append(order, key)
 		}
@@ -206,6 +209,8 @@ func speakError(err error) error {
 			"run `tts-axi doctor --fix` once: it downloads the French and Portuguese model (122 MB) with no account or token",
 			"nothing was written",
 		}, "%v", err)
+	case engine.IsMissing(err) && strings.Contains(err.Error(), "Kokoro"):
+		return output.Fail([]string{"run `tts-axi doctor --fix` once: it downloads the Kokoro model (348 MB) with no account or token", "nothing was written"}, "%v", err)
 	case engine.IsMissing(err) && strings.Contains(err.Error(), "cloned-voice"):
 		return output.Fail([]string{"run `tts-axi doctor --fix` once: it downloads the cloned-voice model (3 GB) with no account or token", "nothing was written"}, "%v", err)
 	case engine.IsMissing(err):

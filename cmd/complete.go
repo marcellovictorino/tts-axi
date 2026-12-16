@@ -24,6 +24,9 @@ func completeVoices(a *App) func(*cobra.Command, []string, string) ([]string, co
 		for _, v := range voices.Catalog() {
 			names = append(names, v.Name+"\t"+v.Lang)
 		}
+		for _, v := range voices.Kokoro() {
+			names = append(names, v.Name+"\tkokoro")
+		}
 		if a.load() == nil {
 			for _, v := range a.voices.Clones() {
 				names = append(names, v.Name+"\tcloned")

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/config"
 	"github.com/marcellovictorino/tts-axi/internal/engine"
 	"github.com/marcellovictorino/tts-axi/internal/testutil"
+	"github.com/marcellovictorino/tts-axi/internal/voices"
 )
 
 // words is a clip's text as a person would save it: wrapped lines, double
@@ -93,7 +95,7 @@ func TestClonedVoiceIsListedAndCompleted(t *testing.T) {
 	e := newEnv(t)
 	e.addVoice()
 	r := e.run("voices").ok(t)
-	if !strings.Contains(r.out, "voices[103]{name,lang,default,model,engine,description}:") ||
+	if !strings.Contains(r.out, fmt.Sprintf("voices[%d]{name,lang,default,model,engine,description}:", len(voices.Catalog())+len(voices.Kokoro())+1)) ||
 		!strings.Contains(r.out, "\n  mf,en,\"\",qwen,qwen-mlx,") && !strings.Contains(r.out, "\n  mf,en,,qwen,qwen-mlx,") {
 		t.Errorf("voices:\n%s", r.out)
 	}

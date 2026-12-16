@@ -41,6 +41,7 @@ type Deps struct {
 	Now       func() time.Time
 	Registry  engine.Registry     // zero: Ollama's registry and the pinned manifest
 	Qwen      engine.ModelSource  // zero: Hugging Face and the pinned files
+	Kokoro    engine.ModelSource  // zero: Hugging Face, GitHub and the pinned files
 	Chrome    engine.ChromeSource // zero: Google's storage and the pinned archive
 	// HostedBase replaces OpenRouter's address in tests. Production never sets
 	// it, so notes and the key cannot be pointed elsewhere by the environment.
@@ -103,6 +104,7 @@ func (a *App) engine() *engine.Engine {
 		Limits:            a.deps.Limits,
 		Registry:          a.deps.Registry,
 		Qwen:              a.deps.Qwen,
+		Kokoro:            a.deps.Kokoro,
 		Chrome:            a.deps.Chrome,
 		MultilingualModel: os.Getenv("TTS_AXI_MULTILINGUAL_MODEL"),
 		Progress:          a.printer.Progress,

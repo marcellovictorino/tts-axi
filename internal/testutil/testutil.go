@@ -309,6 +309,19 @@ func serveModel(t *testing.T, files map[string]string) engine.ModelSource {
 	return engine.ModelSource{BaseURL: srv.URL, Files: pins}
 }
 
+// KokoroSource serves small stand-ins for the Kokoro model's files under
+// their real names, pinned the way the real ones are, so tests download and
+// verify them without the 348 MB model.
+func KokoroSource(t *testing.T) engine.ModelSource {
+	t.Helper()
+	return serveModel(t, map[string]string{
+		"config.json":                           `{"n_token":178}`,
+		"kokoro-v1_0.pth":                       "stand-in weights",
+		"voices/af_heart.pt":                    "stand-in voice",
+		"en_core_web_sm-3.8.0-py3-none-any.whl": "stand-in wheel",
+	})
+}
+
 // FakeEnv steers the fakes for one test.
 func FakeEnv(t *testing.T, failUnit, sleepUnit string, sleep time.Duration) {
 	t.Helper()

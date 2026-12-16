@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -32,15 +33,24 @@ type Voice struct {
 	// WAV and its words. The catalog has none.
 	Ref     string `json:"-"`
 	RefText string `json:"-"`
+	// model is "kokoro" for a Kokoro voice; empty means Phonon or a clone.
+	model string
 }
 
 // Cloned reports whether the voice is a clone, spoken by Qwen rather than Phonon.
 func (v Voice) Cloned() bool { return v.Ref != "" }
 
+// IsKokoro reports whether the voice is one of Kokoro's, spoken by Kokoro
+// rather than Phonon.
+func (v Voice) IsKokoro() bool { return v.model == "kokoro" }
+
 // Model names the speech model behind the voice.
 func (v Voice) Model() string {
-	if v.Cloned() {
+	switch {
+	case v.Cloned():
 		return "qwen"
+	case v.IsKokoro():
+		return "kokoro"
 	}
 	return "phonon"
 }
@@ -105,13 +115,14 @@ func (s Set) WithClones(vs []Voice) Set {
 // Clones lists the cloned voices.
 func (s Set) Clones() []Voice { return append([]Voice(nil), s.clones...) }
 
-// Find looks a voice up by name among the catalog and the cloned voices.
+// Find looks a voice up by name among the catalog, Kokoro's voices and the
+// cloned voices.
 func (s Set) Find(name string) (Voice, bool) {
 	if v, ok := Find(name); ok {
 		return v, true
 	}
 	key := fold(name)
-	for _, v := range s.clones {
+	for _, v := range slices.Concat(kokoro, s.clones) {
 		if fold(v.Name) == key {
 			return v, true
 		}

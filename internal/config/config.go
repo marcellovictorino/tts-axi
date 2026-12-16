@@ -72,6 +72,9 @@ func (p Paths) PttsDir() string { return filepath.Join(p.Home, "ptts") }
 // QwenHelperDir holds the Python helper script for cloned voices.
 func (p Paths) QwenHelperDir() string { return filepath.Join(p.Home, "qwen") }
 
+// KokoroHelperDir holds the Python helper script for Kokoro voices.
+func (p Paths) KokoroHelperDir() string { return filepath.Join(p.Home, "kokoro") }
+
 // VoicesDir holds the cloned voices: a clip and its words per voice. It sits
 // beside the models, outside the library and any repository.
 func (p Paths) VoicesDir() string { return filepath.Join(p.Home, "voices") }

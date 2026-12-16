@@ -18,6 +18,7 @@ import (
 	"github.com/marcellovictorino/tts-axi/internal/guard"
 	"github.com/marcellovictorino/tts-axi/internal/library"
 	"github.com/marcellovictorino/tts-axi/internal/testutil"
+	"github.com/marcellovictorino/tts-axi/internal/voices"
 )
 
 func TestMain(m *testing.M) {
@@ -35,6 +36,7 @@ type env struct {
 	now      time.Time
 	registry engine.Registry
 	qwen     engine.ModelSource
+	kokoro   engine.ModelSource
 	chrome   engine.ChromeSource
 	hosted   string // the hosted speech stand-in's address
 }
@@ -60,6 +62,7 @@ func newEnv(t *testing.T) *env {
 	testutil.Install(t, filepath.Join(dir, "tts"))
 	e.registry = testutil.Registry(t)
 	e.qwen = testutil.QwenSource(t)
+	e.kokoro = testutil.KokoroSource(t)
 	return e
 }
 
@@ -74,7 +77,7 @@ func (e *env) run(args ...string) result {
 	e.t.Helper()
 	var out, errOut bytes.Buffer
 	deps := Deps{Out: &out, Err: &errOut, In: strings.NewReader("Bom dia a todos."), Sampler: e.sampler,
-		Limits: testutil.FastLimits, HTTP: http.DefaultClient, Now: func() time.Time { return e.now }, Registry: e.registry, Qwen: e.qwen, Chrome: e.chrome, HostedBase: e.hosted}
+		Limits: testutil.FastLimits, HTTP: http.DefaultClient, Now: func() time.Time { return e.now }, Registry: e.registry, Qwen: e.qwen, Kokoro: e.kokoro, Chrome: e.chrome, HostedBase: e.hosted}
 	code := Run(context.Background(), deps, args)
 	norm := func(s string) string { return strings.ReplaceAll(s, e.dir, "$TMP") }
 	return result{out: norm(out.String()), err: norm(errOut.String()), code: code}
@@ -461,7 +464,8 @@ func TestDoctor(t *testing.T) {
 func TestVoicesListsDefaultsFirst(t *testing.T) {
 	e := newEnv(t)
 	r := e.run("voices").ok(t)
-	if !strings.HasPrefix(r.out, "voices[102]{name,lang,default,model,engine,description}:\n  Hugh,en,default,phonon,ane,") {
+	head := fmt.Sprintf("voices[%d]{name,lang,default,model,engine,description}:\n  Hugh,en,default,phonon,ane,", len(voices.Catalog())+len(voices.Kokoro()))
+	if !strings.HasPrefix(r.out, head) {
 		t.Errorf("output starts:\n%.200s", r.out)
 	}
 	lines := strings.Split(r.out, "\n")

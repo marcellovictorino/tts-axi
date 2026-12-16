@@ -139,6 +139,19 @@ tts-axi deck talk.md --voice mf
 
 `doctor --fix` downloads the model, `Qwen3-TTS-12Hz-1.7B-Base-8bit` (3 GB), from Hugging Face with no account, pinned to one revision with every file's size and SHA-256 checked; a cloned render downloads it on first use if it is missing. Qwen costs far more than Phonon: about 10 to 14 seconds per 10 seconds of audio and 2.3 to 3.4 GB of memory, against 1 to 2 seconds and under 0.3 GB. The memory guard applies, relaxed only for the model's first load: until the first line is spoken, only critical pressure that lasts 5 seconds stops the run (loading 3 GB flickers critical pressure for under a second on a busy Mac). After that, swap growth is measured from that moment, pressure at warning is tolerated, and critical pressure stops it at once. On a Mac whose swap is nearly full, a render with several lines can still be stopped; close memory-hungry apps and run it again. Only clone a voice you have the right to use.
 
+## Kokoro voices
+
+[Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 (Apache 2.0) speaks English in 15 more voices, through hexgrad's `kokoro` package and PyTorch on the CPU, run by uv. A Kokoro voice speaks only when you name it; Hugh stays the default.
+
+```bash
+tts-axi say "Good morning." --voice af_heart
+tts-axi voices --lang en                  # Kokoro's rows have model kokoro
+```
+
+The names are Kokoro's own: the first letter is the accent (`a` American, `b` British) and the second the gender, for example `af_heart`, `bf_emma`, `bm_george`. tts-axi offers the voices graded C or better in the model's [voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md); its best voices are female, and every male voice is graded C or C+. In a script, map a speaker to one, as in `voices: {Host: af_heart}` or `--voice Host=af_heart`, since a speaker line starts with a capital letter. `--speed` keeps its meaning: `0` is Kokoro's own pace, and the default `0.15` reads at about Hugh's pace.
+
+`doctor --fix` downloads the official weights, 15 voice files and spaCy's small English model, which Kokoro's pronouncer needs (348 MB in all, no account), each pinned by size and SHA-256; a Kokoro render downloads them on first use if they are missing. The weights are PyTorch files, which Kokoro loads with PyTorch's tensor-only loader. Kokoro costs more than Phonon: on an M4 with 24 GB, a 20-second clip took 6 to 9 seconds from start to finish and up to 2 GB of memory, against under 2 seconds and 130 MB for Hugh. The full memory guard applies, as for the other CPU routes.
+
 ## Portuguese and French
 
 Portuguese, French, Spanish and German use Gradium's [phonon-40m-multilingual](https://huggingface.co/gradium/phonon-40m-multilingual) model (CC BY-NC 4.0, non-commercial) through ptts, Gradium's Python runtime, on the CPU. `tts-axi doctor --fix` downloads it once, with nothing to set up: `tts-axi doctor` then shows `multilingual model: ok`. Try `tts-axi say "Bom dia" --lang pt`.
@@ -163,7 +176,7 @@ While a helper speaks, tts-axi watches memory pressure and swap, and stops and u
 - any rise in pressure above where the render started;
 - swap growing by more than 256 MiB within a minute.
 
-It then waits for pressure to settle and retries once on the CPU. If that is stopped too, the render fails and writes nothing. English starts on the CPU when pressure is already above normal, and falls back to the CPU if the Neural Engine fails. Every result names the model (`phonon` or `qwen`) and the engine that spoke it (`ane`, `cpu`, `ptts-cpu` or `qwen-mlx`); `--engine cpu` forces the CPU.
+It then waits for pressure to settle and retries once on the CPU. If that is stopped too, the render fails and writes nothing. English starts on the CPU when pressure is already above normal, and falls back to the CPU if the Neural Engine fails. Every result names the model (`phonon`, `kokoro` or `qwen`) and the engine that spoke it (`ane`, `cpu`, `ptts-cpu`, `kokoro-cpu` or `qwen-mlx`); `--engine cpu` forces the CPU.
 
 ## On your phone
 
@@ -209,6 +222,8 @@ tts-axi (Go)                        flags, scripts, voices, lock, memory guard,
   │                                  runtime, Neural Engine or CPU
   ├── uv run ptts (Python)          Portuguese, French: Phonon 40M multilingual, CPU,
   │                                  weights from Ollama's registry
+  ├── uv run kokoro (Python)        Kokoro voices: Kokoro 82M v1.0, CPU, weights from
+  │                                  Hugging Face
   ├── uv run mlx-audio (Python)     cloned voices: Qwen3-TTS Base, GPU, weights from
   │                                  Hugging Face
   └── node record.mjs               deck --video: Slidev and Chrome for Testing,
