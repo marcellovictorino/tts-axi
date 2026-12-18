@@ -42,15 +42,9 @@ jobs:
         with:
           version: v2.14.0
       - run: go test ./...
-  helper:
-    # Downloads Gradium's pinned runtime (39 MB) and builds the Swift helper,
-    # so a change to the embedded source cannot break `tts-axi doctor --fix`.
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
+      # Downloads Gradium's pinned runtime (39 MB) and builds the Swift helper,
+      # so a change to the embedded source cannot break `tts-axi doctor --fix`.
+      # One macOS job, not two: each macOS job has its own chance of no runner.
       - run: go test -run TestHelperBuildsAgainstThePinnedRuntime -v ./internal/engine
         env:
           TTS_AXI_BUILD_HELPER: "1"
