@@ -6,6 +6,8 @@ All notable changes to tts-axi are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
 ### Changed
 
 - The default English voice is Kokoro's `af_heart`, with Phonon's Hugh second (for a script's second speaker) instead of Bryony. A render with no voice named now runs Kokoro on the CPU: on an M4, a 20-second clip takes 6 to 9 seconds and up to 2 GB of memory, against under 2 seconds and 130 MB for Hugh. `voices.en = ["Hugh", "Bryony"]` in `config.toml` brings back the earlier order, and `--voice Hugh` picks him for one run.
