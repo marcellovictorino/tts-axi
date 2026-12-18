@@ -14,6 +14,7 @@ All notable changes to tts-axi are documented here. The format follows
 
 ### Fixed
 
+- Kokoro's uv environment caps PyTorch below 2.16; 2.16 removed `torch.jit.script`, which Kokoro needs to render.
 - `say` with a `lang:` it does not know in the text's front matter (Italian without `--hosted`, for one) is refused with the list of valid languages instead of crashing.
 
 ### Added

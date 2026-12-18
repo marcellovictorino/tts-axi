@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marcellovictorino/tts-axi/internal/config"
 	"github.com/marcellovictorino/tts-axi/internal/voices"
 )
 
@@ -28,4 +29,17 @@ func TestEveryKokoroVoiceHasAPinnedFile(t *testing.T) {
 			t.Errorf("%s is downloaded but no voice offers it", path)
 		}
 	}
+}
+
+// Intent (captain's bug report: PyTorch 2.16 removes torch.jit.script): the
+// Kokoro environment must keep resolving a PyTorch release that has that API.
+func TestKokoroPinsTorchBeforeIncompatibleRelease(t *testing.T) {
+	e := &Engine{Paths: config.Paths{Home: t.TempDir()}}
+	args := e.kokoroEnv()
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--with" && args[i+1] == "torch<2.16" {
+			return
+		}
+	}
+	t.Fatalf("uv arguments %q do not pin PyTorch below 2.16", args)
 }
