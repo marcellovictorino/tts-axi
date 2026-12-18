@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,7 +36,7 @@ func TestEveryKokoroVoiceHasAPinnedFile(t *testing.T) {
 // Kokoro environment must keep resolving a PyTorch release that has that API.
 func TestKokoroPinsTorchBeforeIncompatibleRelease(t *testing.T) {
 	e := &Engine{Paths: config.Paths{Home: t.TempDir()}}
-	args := e.kokoroEnv()
+	args := e.KokoroArgs(filepath.Join(t.TempDir(), "helper.py"))
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == "--with" && args[i+1] == "torch<2.16" {
 			return
