@@ -82,6 +82,7 @@ func MaybeRunFake() {
 // Job is what a helper received, as the fakes log it.
 type Job struct {
 	Helper string        `json:"helper"`
+	Args   []string      `json:"args,omitempty"`
 	Model  string        `json:"model"`
 	Unit   string        `json:"unit"`
 	Lang   string        `json:"lang"`
@@ -98,6 +99,9 @@ func fakeHelper() int {
 		return 1
 	}
 	job.Helper = filepath.Base(os.Args[0])
+	if job.Helper == "uv" {
+		job.Args = append([]string(nil), os.Args[1:]...)
+	}
 	if job.Unit == "" {
 		job.Unit = "cpu" // the multilingual helper runs on the CPU
 		if filepath.Base(job.Model) == engine.QwenName {

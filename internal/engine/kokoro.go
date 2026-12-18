@@ -103,7 +103,8 @@ func (e *Engine) KokoroArgs(script string) []string {
 
 func (e *Engine) kokoroEnv() []string {
 	return []string{"run", "--quiet", "--no-project", "--python", "3.12",
-		"--with", "kokoro==" + KokoroVersion, "--with", filepath.Join(e.KokoroDir(), spacyWheel)}
+		"--with", "kokoro==" + KokoroVersion, "--with", "torch<2.16",
+		"--with", filepath.Join(e.KokoroDir(), spacyWheel)}
 }
 
 // WarmKokoro makes uv fetch kokoro and PyTorch now, so the first Kokoro render

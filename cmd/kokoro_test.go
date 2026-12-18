@@ -14,7 +14,8 @@ import (
 // Intent (owner, 16 Dec 2026, after listening: af_heart "was the best by far -
 // that would become the default"): a line with no voice goes to the Kokoro
 // helper as af_heart, offline, after downloading the pinned model on first
-// use, in a deck too; naming Hugh still reaches Phonon.
+// use, in a deck too; the first uv call puts the PyTorch cap before its Python
+// command, and naming Hugh still reaches Phonon.
 func TestAfHeartIsTheEnglishDefault(t *testing.T) {
 	e := newEnv(t)
 	jobs := testutil.LogJobs(t)
@@ -29,6 +30,26 @@ func TestAfHeartIsTheEnglishDefault(t *testing.T) {
 	j := jobs()
 	if len(j) != 1 || j[0].Model != folder || !j[0].Offline || j[0].Items[0].Voice != "af_heart" {
 		t.Fatalf("kokoro job: %+v", j)
+	}
+	python := -1
+	for i, arg := range j[0].Args {
+		if arg == "python" {
+			python = i
+			break
+		}
+	}
+	if python < 0 {
+		t.Fatalf("uv arguments have no Python command: %q", j[0].Args)
+	}
+	pinned := false
+	for i := 0; i+1 < python; i++ {
+		if j[0].Args[i] == "--with" && j[0].Args[i+1] == "torch<2.16" {
+			pinned = true
+			break
+		}
+	}
+	if !pinned {
+		t.Errorf("uv arguments do not pin PyTorch before the Python command: %q", j[0].Args)
 	}
 	if _, err := os.Stat(filepath.Join(folder, "kokoro-v1_0.pth")); err != nil {
 		t.Errorf("the first use should have downloaded the model: %v", err)
