@@ -33,14 +33,24 @@ func TestEveryKokoroVoiceHasAPinnedFile(t *testing.T) {
 }
 
 // Intent (captain's bug report: PyTorch 2.16 removes torch.jit.script): the
-// Kokoro environment must keep resolving a PyTorch release that has that API.
-func TestKokoroPinsTorchBeforeIncompatibleRelease(t *testing.T) {
+// uv command used by Kokoro rendering must constrain PyTorch before its script.
+func TestKokoroArgsConstrainTorchBeforePythonCommand(t *testing.T) {
 	e := &Engine{Paths: config.Paths{Home: t.TempDir()}}
 	args := e.KokoroArgs(filepath.Join(t.TempDir(), "helper.py"))
-	for i := 0; i+1 < len(args); i++ {
+	python := -1
+	for i, arg := range args {
+		if arg == "python" {
+			python = i
+			break
+		}
+	}
+	if python < 0 {
+		t.Fatalf("uv arguments %q have no Python command", args)
+	}
+	for i := 0; i+1 < python; i++ {
 		if args[i] == "--with" && args[i+1] == "torch<2.16" {
 			return
 		}
 	}
-	t.Fatalf("uv arguments %q do not pin PyTorch below 2.16", args)
+	t.Fatalf("uv arguments %q do not pin PyTorch before the Python command", args)
 }
